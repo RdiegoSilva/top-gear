@@ -326,11 +326,13 @@ static void c3_flush(void) {
     }
     for (i = 0; i < c3_n; i++) {
         C3Face *f = &c3f[c3_ord[i]];
-        if (f->n == 4)
+        if (f->n == 4) { /* chaves: nas versoes novas do gsKit a funcao pode ser macro de varias instrucoes */
             gsKit_prim_quad(gs, SX(f->x[0]), SY(f->y[0]), SX(f->x[1]), SY(f->y[1]), SX(f->x[3]), SY(f->y[3]), SX(f->x[2]), SY(f->y[2]), 0, f->c);
-        else
-            for (k = 1; k < f->n - 1; k++)
+        } else {
+            for (k = 1; k < f->n - 1; k++) {
                 gsKit_prim_triangle(gs, SX(f->x[0]), SY(f->y[0]), SX(f->x[k]), SY(f->y[k]), SX(f->x[k+1]), SY(f->y[k+1]), 0, f->c);
+            }
+        }
     }
 }
 
