@@ -14,14 +14,15 @@ extern unsigned char audsrv_irx[];
 extern unsigned int size_audsrv_irx;
 
 #define SEG 200.0f
-#define LEN 700
+#define LEN 2000
+#define RW 1.5f /* largura da pista em relacao ao carro */
 #define LAPS 2
 #define NCARS 11
 #define DIST 90
 #define RGB(r,g,b) GS_SETREG_RGBAQ(r,g,b,0x80,0)
 #define RGBA(r,g,b,a) GS_SETREG_RGBAQ(r,g,b,a,0) /* a: 0 transparente .. 128 opaco */
 
-typedef struct { float z, x, v; int col; float bump, vx, lane; } Car;
+typedef struct { float z, x, v; int col; float bump, vx, lane, roll, yaw; } Car;
 typedef struct { float x, y, w; int i; } Pt;
 enum { TITLE, MENU, RACE, END };
 
@@ -32,7 +33,13 @@ static Car cars[NCARS];
 static float steer, stick, knock, shake, drift, stun, draft, hitcool, vlat, slide;
 static int paused;
 static float dmg, tire = 1, dmgdir = 1, flash, lightT = 6, car_spray; /* dano, pneu, raio */
-static int rain, car_sel;
+static float bgx, anim; /* paralaxe e tempo do cenario */
+static int rain, rain_opt, car_sel;
+/* dinamica do carro: molas da suspensao e giro */
+static float c_roll, c_roll_v, c_pitch, c_pitch_v, c_bounce, c_bounce_v, c_yaw, c_spin_ph;
+static float lat_acc, long_acc, prev_speed, spin_t, wheelspin;
+static float car_roll, car_pitch, car_bounce, car_yaw, car_spin, car_spd; /* parametros do carro que vai ser desenhado */
+#define NIGHT (lvl >= 2) /* pistas noturnas: cidade e cidade na chuva */
 static float snd_crash, snd_pop, snd_beep, snd_beep_f, snd_nitro, snd_thunder; /* eventos de som */
 
 /* carros: equilibrado, veloz, aderente, resistente */
@@ -63,6 +70,8 @@ static float hs = 1, ax, ay;
 static void tri(float x1, float y1, float x2, float y2, float x3, float y3, u64 c);
 static void oval(float x, float y, float rx, float ry, u64 c);
 static void glow(float x, float y, float rx, float ry, int r, int g, int b, int a);
+static void gradq(float xa, float ya, float xb, float yb, u64 c1, u64 c2, u64 c3, u64 c4);
+static void tri_g(float x1, float y1, float x2, float y2, float x3, float y3, u64 c1, u64 c2, u64 c3);
 static int car_brake; /* luz de freio acesa no carro que esta sendo desenhado */ /* escala e ancora do HUD */
 #define ANCHOR(x,y) (hs = .65f, ax = (x), ay = (y))
 
@@ -114,10 +123,10 @@ static const unsigned char FONT[36][5] = {
     {0x63,0x14,0x08,0x14,0x63},
     {0x07,0x08,0x70,0x08,0x07},
     {0x61,0x51,0x49,0x45,0x43} };
-static const unsigned char SYM[7][5] = {
+static const unsigned char SYM[8][5] = {
     {0x60,0x30,0x18,0x0C,0x06}, {0x00,0x36,0x36,0x00,0x00},
     {0x00,0x04,0x03,0x00,0x00}, {0x00,0x07,0x00,0x07,0x00},
-    {0x08,0x08,0x08,0x08,0x08}, {0x00,0x60,0x60,0x00,0x00}, {0x00,0x00,0x5F,0x00,0x00} };
+    {0x08,0x08,0x08,0x08,0x08}, {0x00,0x60,0x60,0x00,0x00}, {0x00,0x00,0x5F,0x00,0x00}, {0x40,0x60,0x00,0x00,0x00} };
 
 static int accent_cells(int acc, signed char c[4][2]) {
     static const signed char T[6][4][2] = {
@@ -166,6 +175,7 @@ static void text(const char *s, float x, float y, float size, u64 c) {
         else if (ch == '-') g = SYM[4];
         else if (ch == '.') g = SYM[5];
         else if (ch == '!') g = SYM[6];
+        else if (ch == ',') g = SYM[7];
         else continue;
         na = acc ? accent_cells(acc, ac) : 0;
         for (pass = 0; pass < 2; pass++) {
@@ -190,35 +200,49 @@ static const int PAL[6][3] = {
     {220,25,35},{35,95,235},{30,170,80},{240,135,20},{215,218,225},{135,55,200} };
 
 /* trapezio: y de baixo/cima e meia largura de cada, em fracao do carro */
-#define T(y1,w1,y2,w2,c) quad(cx + lean*(y1), cy - (y1)*h, (w1)*w, cx + lean*(y2), cy - (y2)*h, (w2)*w, c)
-#define B(x,y,bw,bh,c) rect(cx + lean*(y) + (x)*w, cy - (y)*h, (bw)*w, (bh)*h, c)
+#define T(y1,w1,y2,w2,c) quad(cx + lean*(y1), bcy - (y1)*h, (w1)*w, cx + lean*(y2), bcy - (y2)*h, (w2)*w, c)
+#define B(x,y,bw,bh,c) rect(cx + lean*(y) + (x)*w, bcy - (y)*h, (bw)*w, (bh)*h, c)
 
-static void car(float cx, float cy, float w, int p, float lean) {
+static void car(float cx, float cy, float w, int p, float lean_unused) {
     float h = w * 0.52f;
+    float lean = car_roll * w * .09f;                                     /* carroceria rola na curva */
+    float bcy = cy + (car_pitch * .035f - car_bounce * .022f) * h;        /* e sobe/desce na suspensao */
+    float yaw = car_yaw, sg = yaw > 0 ? 1.0f : -1.0f, ey = fminf(fabsf(yaw) * 1.7f, 1.0f);
+    float w0 = w, side_e;
     int r = PAL[p][0], g = PAL[p][1], bl = PAL[p][2], k;
     u64 body = RGB(r, g, bl), dark = RGB(r/2, g/2, bl/2), mid = RGB(r*3/4, g*3/4, bl*3/4);
     u64 light = RGB(r + (255-r)/2, g + (255-g)/2, bl + (255-bl)/2);
     u64 black = RGB(14,14,16), tire = RGB(32,32,36), glass = RGB(30,48,78);
+    float flutter = w > 30 ? sinf(anim * 75) * .004f * w * fminf(1.0f, car_spd / 9000) : 0; /* aerofolio vibra */
     if (w < 3) return;
+    (void)lean_unused;
+    if (w > 14 && ey > .05f) { /* vista 3/4: a traseira encurta e o carro todo se desloca para abrir espaco para a lateral */
+        w = w0 * (1.0f - .20f * ey);
+        cx -= sg * ey * .15f * w0;
+    }
+    side_e = ey * .60f * w0;
     quad(cx, cy + .09f*h, .68f*w, cx, cy - .10f*h, .58f*w, RGBA(0,0,0,80)); /* sombra translucida */
     for (k = -1; k <= 1; k += 2) {
         float tx = cx + k * .385f * w, hw = .115f * w; /* embaixo da carroceria */
-        /* pneu com cantos arredondados */
-        quad(tx, cy, hw * .75f, tx, cy - .07f*h, hw, black);
-        quad(tx, cy - .07f*h, hw, tx, cy - .35f*h, hw, black);
-        quad(tx, cy - .35f*h, hw, tx, cy - .43f*h, hw * .75f, black);
+        float ty = cy - k * car_roll * .012f * h;      /* o pneu externo comprime, o interno estica */
+        quad(tx, ty, hw * .75f, tx, ty - .07f*h, hw, black);
+        quad(tx, ty - .07f*h, hw, tx, ty - .35f*h, hw, black);
+        quad(tx, ty - .35f*h, hw, tx, ty - .43f*h, hw * .75f, black);
         if (w > 30) {
             int j;
-            float roll = fmodf(pz * .012f, 1.0f); /* sulcos girando */
-            for (j = 0; j < 4; j++) {
-                float yy = (j + roll) * .09f + .02f;
-                rect(tx - hw * .8f, cy - (yy + .025f)*h, hw * .7f, .025f*h, tire);
-                rect(tx + hw * .1f, cy - (yy + .045f)*h, hw * .7f, .025f*h, tire);
+            float roll = fmodf(car_spin, 1.0f); /* sulcos girando com a roda */
+            if (car_spd < 4500) {
+                for (j = 0; j < 4; j++) {
+                    float yy = fmodf(j * .25f + roll, 1.0f) * .36f + .02f;
+                    rect(tx - hw * .8f, ty - (yy + .025f)*h, hw * .7f, .025f*h, tire);
+                    rect(tx + hw * .1f, ty - (yy + .045f)*h, hw * .7f, .025f*h, tire);
+                }
+            } else { /* em alta velocidade a banda de rodagem vira um borrao */
+                rect(tx - hw * .8f, ty - .38f*h, hw * 1.6f, .34f*h, RGBA(70,70,80,40));
             }
-            rect(tx - .008f*w, cy - .39f*h, .016f*w, .37f*h, RGB(70,70,78));
-            /* lateral do pneu e aro cromado */
-            rect(tx + k * hw - .012f*w, cy - .34f*h, .024f*w, .27f*h, RGB(55,55,62));
-            rect(tx + k * hw - .006f*w, cy - .28f*h, .012f*w, .15f*h, RGB(190,195,205));
+            rect(tx - .008f*w, ty - .39f*h, .016f*w, .37f*h, RGB(70,70,78));
+            rect(tx + k * hw - .012f*w, ty - .34f*h, .024f*w, .27f*h, RGB(55,55,62));
+            rect(tx + k * hw - .006f*w, ty - .28f*h, .012f*w, .15f*h, RGB(190,195,205));
         }
     }
     if (rain && w > 14) { /* pista molhada: reflexo das lanternas e respingo de agua atras */
@@ -231,25 +255,57 @@ static void car(float cx, float cy, float w, int p, float lean) {
     T(.58f, .48f, .68f, .40f, light);         /* quina com brilho */
     T(.68f, .37f, 1.00f, .24f, mid);          /* cabine */
     T(.70f, .31f, .94f, .21f, glass);         /* vidro */
-    if (w > 20) tri(cx - .22f*w, cy - .71f*h, cx - .05f*w, cy - .71f*h, cx - .15f*w, cy - .93f*h, RGBA(255,255,255,40)); /* reflexo */
+    if (w > 14 && ey > .08f) { /* carro girado: aparece a lateral do lado para onde ele aponta */
+        float e = side_e;
+        float ax = cx + sg * .43f * w + lean * .18f, ay = bcy - .16f * h;   /* canto de tras, embaixo */
+        float bx = cx + sg * .49f * w + lean * .58f, by = bcy - .60f * h;   /* canto de tras, em cima */
+        float fx = sg * e, fb = sg * e * .90f;
+        float cx2 = cx + sg * .31f * w + lean * .70f, cy2 = bcy - .68f * h; /* base da cabine */
+        float cx3 = cx + sg * .22f * w + lean * 1.00f, cy3 = bcy - 1.00f * h; /* topo da cabine */
+        /* lataria */
+        gsKit_prim_quad(gs, SX(ax), SY(ay), SX(bx), SY(by), SX(ax + fx), SY(ay - .07f * h), SX(bx + fb), SY(by - .12f * h), 0, mid);
+        /* parte de baixo (soleira) mais escura */
+        gsKit_prim_quad(gs, SX(ax), SY(ay), SX(ax + (bx - ax) * .30f), SY(ay + (by - ay) * .30f), SX(ax + fx), SY(ay - .07f * h),
+                        SX(ax + (bx - ax) * .30f + fx * .98f), SY(ay + (by - ay) * .30f - .08f * h), 0, dark);
+        /* friso de luz no ombro */
+        gsKit_prim_quad(gs, SX(bx), SY(by), SX(bx + .01f * w * sg), SY(by - .02f * h), SX(bx + fb), SY(by - .12f * h),
+                        SX(bx + fb + .01f * w * sg), SY(by - .14f * h), 0, light);
+        /* lateral da cabine + vidro lateral */
+        gsKit_prim_quad(gs, SX(cx2), SY(cy2), SX(cx3), SY(cy3), SX(cx2 + fx * .80f), SY(cy2 - .10f * h), SX(cx3 + fx * .55f), SY(cy3 - .12f * h), 0, dark);
+        if (w > 30)
+            gsKit_prim_quad(gs, SX(cx2 + sg * .02f * w), SY(cy2 - .04f * h), SX(cx3 + sg * .01f * w), SY(cy3 - .06f * h),
+                            SX(cx2 + fx * .72f), SY(cy2 - .12f * h), SX(cx3 + fx * .50f), SY(cy3 - .13f * h), 0, glass);
+        /* roda traseira vista de lado */
+        if (w > 20) {
+            float rx = ax + sg * e * .22f, ry = ay - .03f * h, rw = .075f * w * (.5f + ey * .5f);
+            quad(rx, ry + .05f * h, rw, rx, ry - .30f * h, rw, black);
+            quad(rx, ry, rw * .55f, rx, ry - .24f * h, rw * .55f, RGB(150,155,165));
+            rect(rx - rw * .12f, ry - .15f * h, rw * .24f, .06f * h, RGB(60,60,68));
+            /* roda da frente, menor por causa da perspectiva */
+            quad(ax + sg * e * .80f, ry - .06f * h, rw * .75f, ax + sg * e * .80f, ry - .31f * h, rw * .75f, black);
+        }
+    }
+    if (w > 20) tri(cx - .22f*w, bcy - .71f*h, cx - .05f*w, bcy - .71f*h, cx - .15f*w, bcy - .93f*h, RGBA(255,255,255,40)); /* reflexo */
     if (w > 30) {
-        quad(cx - .12f*w + lean*.75f, cy - .72f*h, .03f*w, cx - .04f*w + lean*.9f, cy - .92f*h, .03f*w, RGB(110,150,200));
+        quad(cx - .12f*w + lean*.75f, bcy - .72f*h, .03f*w, cx - .04f*w + lean*.9f, bcy - .92f*h, .03f*w, RGB(110,150,200));
         T(.99f, .22f, 1.03f, .18f, light);    /* teto */
         B(-.34f, .80f, .04f, .14f, black);    /* suportes do aerofolio */
         B( .30f, .80f, .04f, .14f, black);
     }
+    cx += flutter;
     T(.77f, .50f, .83f, .52f, dark);          /* aerofolio */
     T(.83f, .52f, .86f, .50f, light);
+    cx -= flutter;
     B(-.45f, .54f, .28f, .16f, black);
     B( .17f, .54f, .28f, .16f, black);
     {
         u64 tl = car_brake ? RGB(255,100,75) : RGB(255,35,35);
         B(-.43f, .52f, .24f, .11f, tl);
         B( .19f, .52f, .24f, .11f, tl);
-        if (w > 10 && (car_brake || lvl == 2)) { /* brilho das lanternas */
+        if (w > 10 && (car_brake || NIGHT)) { /* brilho das lanternas */
             int ga = car_brake ? 110 : 55;
-            glow(cx + lean*.5f - .31f*w, cy - .575f*h, .30f*w, .22f*h, 255, 50, 30, ga);
-            glow(cx + lean*.5f + .31f*w, cy - .575f*h, .30f*w, .22f*h, 255, 50, 30, ga);
+            glow(cx + lean*.5f - .31f*w, bcy - .575f*h, .30f*w, .22f*h, 255, 50, 30, ga);
+            glow(cx + lean*.5f + .31f*w, bcy - .575f*h, .30f*w, .22f*h, 255, 50, 30, ga);
         }
     }
     if (w > 30) {
@@ -272,7 +328,7 @@ static void build_map(void) {
     int i;
     for (i = 0; i < LEN; i++) {
         mapx[i] = x; mapy[i] = y;
-        ang += 6.28318f / LEN + road[i] * .02f;
+        ang += 6.28318f / LEN + road[i] * .007f;
         x += cosf(ang); y += sinf(ang);
     }
     for (i = 0; i < LEN; i++) {
@@ -295,6 +351,8 @@ static void dot(float z, float size, u64 c) {
 }
 
 static float fuel = 1, flame;
+/* forca do motor em cada marcha: as primeiras puxam mais, as ultimas mais devagar */
+static const float GEAR_TQ[5] = {1.0f, .82f, .68f, .57f, .48f};
 static int gear_of(float sp) { int g = 1 + (int)(sp / 2200); return g > 5 ? 5 : g; }
 static int pitting, last_gear = 1;
 #define PIT 80 /* segmentos da zona de box */
@@ -415,13 +473,16 @@ static float hit_time;
 static int hit_seg, hit_side;
 
 static void new_race(void) {
-    static const float shape[3][10] = {
+    static const float AMP[4] = {1.0f, 1.5f, 2.0f, 1.7f};
+    static const float shape[4][10] = {
         {0, .6f, 0, -.8f, 0, 1, -1, 0, -.5f, 0},
         {1, -.7f, .8f, 0, -1, .9f, 0, 1, -.6f, 0},
-        {0, 1, 1, -.5f, 0, -1, .7f, 0, 1, -.8f} };
+        {0, 1, 1, -.5f, 0, -1, .7f, 0, 1, -.8f},
+        {0, .9f, -.7f, .5f, 0, -1, .8f, -.6f, 0, .7f} };
     int i;
+    rain = rain_opt || lvl == 3; /* a quarta pista e sempre na chuva */
     for (i = 0; i < LEN; i++)
-        road[i] = shape[lvl][(i / 70) % 10] * (1.0f + lvl * 0.5f) * sinf((i % 70) / 70.0f * 3.14159f);
+        road[i] = shape[lvl][(i / 200) % 10] * AMP[lvl] * sinf((i % 200) / 200.0f * 3.14159f);
     build_map();
     for (i = 0; i < NCARS; i++) {
         cars[i].z = 900 + (i / 2) * 850 + (i % 2) * 300;
@@ -430,11 +491,13 @@ static void new_race(void) {
         cars[i].col = 1 + i % 5;
         cars[i].bump = cars[i].vx = 0;
         cars[i].lane = cars[i].x;
+        cars[i].roll = cars[i].yaw = 0;
     }
     pz = px = speed = boost = raceTime = 0;
     steer = knock = shake = drift = stun = draft = hitcool = vlat = slide = 0;
     paused = 0;
     dmg = flash = 0; tire = 1; dmgdir = 1; lightT = 6;
+    c_roll = c_roll_v = c_pitch = c_pitch_v = c_bounce = c_bounce_v = c_yaw = lat_acc = long_acc = prev_speed = spin_t = wheelspin = 0;
     snd_crash = snd_pop = snd_beep = snd_nitro = snd_thunder = 0;
     px = .5f; /* na faixa da direita */
     hit_time = 0;
@@ -454,10 +517,10 @@ static void update(float dt, u32 held, u32 hit) {
         int dir = (hit & PAD_RIGHT) ? 1 : (hit & PAD_LEFT) ? 2 : 0;
         if (hit & PAD_UP) sel = (sel + 4) % 5;
         if (hit & PAD_DOWN) sel = (sel + 1) % 5;
-        if (dir && sel == 0) { lvl = (lvl + dir) % 3; new_race(); state = MENU; }
+        if (dir && sel == 0) { lvl = (lvl + (dir == 1 ? 1 : 3)) % 4; new_race(); state = MENU; }
         if (dir && sel == 1) skill = (skill + dir) % 3;
         if (dir && sel == 2) car_sel = (car_sel + (dir == 1 ? 1 : 3)) % 4;
-        if (dir && sel == 3) rain = !rain;
+        if (dir && sel == 3) { rain_opt = !rain_opt; new_race(); state = MENU; }
         if (hit & (PAD_CROSS | PAD_START)) {
             if (sel == 4) new_race();
             else sel++;
@@ -466,7 +529,7 @@ static void update(float dt, u32 held, u32 hit) {
     }
     if (state == END) {
         if (hit & PAD_START) {
-            if (place <= 3 && lvl < 2) { lvl++; new_race(); }
+            if (place <= 3 && lvl < 3) { lvl++; new_race(); }
             else { new_race(); state = MENU; }
         }
         return;
@@ -501,12 +564,13 @@ static void update(float dt, u32 held, u32 hit) {
     max = (boost > 0 ? 14500 : 11000) * CAR_MAX[car_sel] * (1 - .15f * dmg);
     if (draft && boost <= 0) max += 700;
     r = speed / 11000;
+    wheelspin = ((held & PAD_CROSS) && speed < 3500 && stun <= 0) ? (rain ? .8f : .25f) * (1 - speed / 3500) : 0; /* patina na largada */
     /* arrancada forte, perde forca perto da maxima; troca de marcha tira um pouco de forca */
     if (stun > 0) speed -= (800 + speed * .25f) * dt;
-    else if (boost > 0) speed += 10000 * (1 - .3f * dmg) * dt;
-    else if (held & PAD_CROSS) speed += 5800 * (1 - .72f * r) * (flame > 0 ? .55f : 1) * CAR_ACC[car_sel] * (1 - .45f * dmg) * dt;
-    else speed -= (1200 + speed * .12f) * dt; /* freio motor */
-    if (held & PAD_SQUARE) speed -= (fabsf(steer) > .5f ? 4000 : 11000) * (rain ? .8f : 1.0f) * dt;
+    else if (boost > 0) speed += 5500 * (1 - .3f * dmg) * dt;
+    else if (held & PAD_CROSS) speed += 1500 * GEAR_TQ[gear_of(speed) - 1] * (1 - .55f * r) * (flame > 0 ? .55f : 1) * CAR_ACC[car_sel] * (1 - .45f * dmg) * (1 - .3f * wheelspin) * dt;
+    else speed -= (700 + speed * .08f) * dt; /* freio motor */
+    if (held & PAD_SQUARE) speed -= (fabsf(steer) > .5f ? 2800 : 6500) * (rain ? .8f : 1.0f) * dt;
     if (fabsf(px) > 1.05f) { /* areia: quanto mais rapido, mais freia */
         if (speed > 4000) speed -= (1500 + (speed - 4000) * 1.8f) * dt;
         shake = speed > 500 ? .1f : 0;
@@ -527,17 +591,18 @@ static void update(float dt, u32 held, u32 hit) {
         kgrip *= (rain ? .85f : 1.0f) * (.7f + .3f * tire);
         if (puddle) speed -= speed * .25f * dt;
         float ac = -curve * r * r * 3.2f;                    /* forca centrifuga da curva */
-        float want, slip;
+        float want, slip, bt = fmaxf(-1.0f, fminf(1.0f, -long_acc / 4000)); /* bt > 0: freando */
         int skid = (held & PAD_SQUARE) && fabsf(target) > .5f && r > .5f;
         if (r > 1) auth /= 1 + .35f * (r - 1);               /* em alta o carro abre a curva */
         if (stun > 0) { auth *= .35f; kgrip *= .5f; }        /* depois da batida o carro nao obedece */
         if (steer < target) steer = steer + rate > target ? target : steer + rate;
         else steer = steer - rate < target ? target : steer - rate;
+        if (spin_t > 0) { auth *= .25f; speed -= speed * .6f * dt; spin_t -= dt; } /* rodou depois da batida */
         if (skid) { auth *= 1.35f; gmax *= .6f; }            /* derrapagem: vira mais, aderencia menor */
-        else if (held & PAD_SQUARE) gmax *= .75f;            /* freando o pneu perde aderencia lateral */
-        else if ((held & PAD_CROSS) && r > .6f) gmax *= .9f; /* acelerando na curva tambem */
+        else if (bt > 0) { auth *= 1 + .25f * bt; gmax *= 1 - .15f * bt; }   /* freando: peso vai para frente, traseira fica leve */
+        else { auth *= 1 + .12f * bt; if (r > .6f) gmax *= 1 + .06f * bt; }  /* acelerando: o carro abre a curva */
         want = steer * 2.3f * auth;
-        slip = (fabsf(ac) - gmax) / gmax;                    /* passou do limite de aderencia? */
+        slip = (fabsf(ac) / gmax - .8f) / .6f;               /* comeca a escorregar perto do limite, de forma progressiva */
         if (slip > 0) {
             if (slip > 1) slip = 1;
             kgrip *= 1 - .55f * slip;                        /* o carro escorrega para fora da curva */
@@ -548,7 +613,8 @@ static void update(float dt, u32 held, u32 hit) {
         tire -= dt * CAR_WEAR[car_sel] * (.0028f + .006f * fabsf(steer) * r + .05f * slide
                 + (skid ? .02f : 0) + ((held & PAD_SQUARE) ? .003f : 0)) * (rain ? .8f : 1.0f);
         if (tire < 0) tire = 0;
-        vlat += ((want - vlat) * kgrip + ac) * dt;
+        lat_acc = (want - vlat) * kgrip + ac;                /* aceleracao lateral: faz a carroceria rolar */
+        vlat += lat_acc * dt;
         if (vlat > 5) vlat = 5;
         if (vlat < -5) vlat = -5;
         px += vlat * dt;
@@ -581,6 +647,7 @@ static void update(float dt, u32 held, u32 hit) {
             knock = -hit_side * (2.0f + r * 2.0f);
             shake = .5f; stun = .5f; boost = 0;
             damage(.12f + r * .1f); dmgdir = -hit_side; snd_crash = 1;
+            c_bounce_v += 3; if (r > .5f) spin_t = .9f;
         }
         last_seg = seg;
         hit_time -= dt;
@@ -614,11 +681,39 @@ static void update(float dt, u32 held, u32 hit) {
     /* borda da pista: raspa e e empurrado de volta */
     if (px > 1.8f) { px = 1.8f; knock = -1.5f; speed -= speed * 1.2f * dt; damage(.04f * speed / 10000 * dt); }
     if (px < -1.8f) { px = -1.8f; knock = 1.5f; speed -= speed * 1.2f * dt; damage(.04f * speed / 10000 * dt); }
+    /* suspensao: rolagem, cabecada, pancadas na pista e giro do carro */
+    {
+        static int prev_seg;
+        int seg = (int)(pz / SEG);
+        unsigned hh = ((unsigned)seg * 2654435761u) >> 24;
+        float la = (speed - prev_speed) / dt, tr, tp, yt, sp = speed / 11000;
+        if (dt > 0) long_acc += (la - long_acc) * fminf(1.0f, 10 * dt);
+        prev_speed = speed;
+        if (seg != prev_seg) {
+            prev_seg = seg;
+            if (speed > 1500 && hh % 19 == 0) c_bounce_v += 1.2f * sp;                 /* remendo no asfalto */
+            if (fabsf(px) > 1.0f && fabsf(px) < 1.16f && speed > 1500) c_bounce_v += ((seg & 1) ? 1 : -1) * 1.4f * sp; /* zebra */
+            if (fabsf(px) >= 1.16f && speed > 1000) c_bounce_v += ((hh & 1) ? 1 : -1) * .8f * sp;                      /* areia */
+        }
+        tr = fmaxf(-1.2f, fminf(1.2f, -lat_acc * .14f));
+        c_roll_v += ((tr - c_roll) * 70 - c_roll_v * 8.5f) * dt;   c_roll += c_roll_v * dt;
+        tp = fmaxf(-1.0f, fminf(1.0f, long_acc / 3000));
+        c_pitch_v += ((tp - c_pitch) * 55 - c_pitch_v * 7) * dt;   c_pitch += c_pitch_v * dt;
+        c_bounce_v += (-c_bounce * 140 - c_bounce_v * 10) * dt;    c_bounce += c_bounce_v * dt;
+        c_roll = fmaxf(-1.3f, fminf(1.3f, c_roll));
+        c_pitch = fmaxf(-1.2f, fminf(1.2f, c_pitch));
+        if (c_bounce > 2) c_bounce = 2;
+        if (c_bounce < -2) c_bounce = -2;
+        yt = steer * .42f + vlat * .10f + drift * .26f;
+        if (spin_t > 0) yt = sinf(spin_t * 14) * 1.2f * spin_t / .9f;
+        c_yaw += (yt - c_yaw) * fminf(1.0f, 9 * dt);
+        c_spin_ph = fmodf(c_spin_ph + speed * dt / 520, 1000.0f);
+    }
     pz += speed * dt;
     place = 1;
     for (i = 0; i < NCARS; i++) {
         Car *o = &cars[i];
-        float d, dx, ramp = raceTime < 4 ? raceTime / 4 : 1;
+        float d, dx, ramp = raceTime < 14 ? 1 - (1 - raceTime / 14) * (1 - raceTime / 14) : 1;
         float rv = o->v * (1 - .08f * fabsf(road[(int)(o->z / SEG) % LEN])) * (rain ? .96f : 1.0f); /* alivia nas curvas e na chuva */
         float cl = road[(int)((o->z + 800) / SEG) % LEN], tx, bl_x = 0, bl_v = 0, bl_d = 1e9f, push = 0;
         int j, bl = 0;
@@ -645,7 +740,13 @@ static void update(float dt, u32 held, u32 hit) {
         tx += push * .35f;
         if (tx > .85f) tx = .85f;
         if (tx < -.85f) tx = -.85f;
-        o->x += fmaxf(-1.0f, fminf(1.0f, (tx - o->x) * 2.5f)) * dt;
+        {
+            float mv = fmaxf(-1.0f, fminf(1.0f, (tx - o->x) * 2.5f)), rr = rv / 10000;
+            float lat = -road[(int)(o->z / SEG) % LEN] * rr * rr * 3.2f + mv * 2.0f;
+            o->x += mv * dt;
+            o->roll += (fmaxf(-1.0f, fminf(1.0f, -lat * .14f)) - o->roll) * fminf(1.0f, 6 * dt);
+            o->yaw += (fmaxf(-.6f, fminf(.6f, mv * .5f)) - o->yaw) * fminf(1.0f, 8 * dt);
+        }
         o->bump -= o->bump * 1.5f * dt;
         o->z += (rv + o->bump) * ramp * dt;
         o->x += o->vx * dt;
@@ -653,7 +754,7 @@ static void update(float dt, u32 held, u32 hit) {
         if (o->x > .9f) { o->x = .9f; o->vx = 0; }
         if (o->x < -.9f) { o->x = -.9f; o->vx = 0; }
         d = o->z - pz; dx = o->x - px;
-        if (d > -40 && d < 200 && fabsf(dx) < .42f && hitcool <= 0) {
+        if (d > -40 && d < 200 && fabsf(dx) < .34f && hitcool <= 0) {
             float rel = speed - o->v, dir = dx > 0 ? 1.0f : dx < 0 ? -1.0f : (px > 0 ? -1.0f : 1.0f);
             if (rel > 0 && d > 0) { /* bateu na traseira: perde velocidade e empurra o rival */
                 speed = o->v + rel * .2f;
@@ -661,6 +762,7 @@ static void update(float dt, u32 held, u32 hit) {
                 stun = .25f; boost = 0;
                 damage(.05f + rel / 25000);
             } else damage(.02f);
+            c_bounce_v += 2; if (rel > 3500) spin_t = .6f;
             snd_crash = .45f + (rel > 0 ? rel / 12000 : 0);
             if (snd_crash > 1) snd_crash = 1;
             knock = -dir * (1.5f + (rel > 0 ? rel : 0) / 5000);
@@ -702,17 +804,17 @@ static void tree(float x, float y, float h, float sway) {
                                 SX(tx + hw), SY(by), 0, RGB(22,90,45));
         }
     } else {
-        rect(x - h * .025f, y - h, h * .05f, h, RGB(120,125,145));
+        rect(x - h * .02f, y - h, h * .04f, h, RGB(48,52,70));
         rect(x + sway - h * .12f, y - h * 1.06f, h * .24f, h * .08f, RGB(60,65,85));
         rect(x + sway - h * .08f, y - h * .98f, h * .16f, h * .05f, RGB(255,235,130));
         if (h > 8) {
+            tri_g(x + sway, y - h * .98f, x - h * .32f, y, x + h * .32f, y, RGBA(255,235,130,rain ? 70 : 42), RGBA(255,235,130,0), RGBA(255,235,130,0));
             glow(x + sway, y - h * 1.02f, h * .38f, h * .32f, 255, 235, 130, 90);
             glow(x, y - h * .02f, h * .8f, h * .09f, 255, 235, 130, 55);
         }
     }
 }
 
-static float bgx, anim; /* paralaxe e tempo do cenario */
 
 static void tri(float x1, float y1, float x2, float y2, float x3, float y3, u64 c) {
     gsKit_prim_triangle(gs, SX(x1), SY(y1), SX(x2), SY(y2), SX(x3), SY(y3), 0, c);
@@ -752,7 +854,7 @@ static void background(void) {
                 rect((i * 97) % 400, (i * 53) % 90, 1, 1, RGB(255,255,255));
         oval(280, 34, 13, 14, RGB(235,235,215));
         oval(285, 31, 11, 12, RGB(14,12,45));
-    } else { /* sol com halo e raios */
+    } else if (lvl < 2) { /* sol com halo e raios */
         float sy = lvl ? 78 : 36;
         for (i = 0; i < 12; i++) {
             float a = i * .5236f + anim * .15f;
@@ -779,7 +881,7 @@ static void background(void) {
         }
     }
 
-    if (lvl < 2) /* bando de passaros batendo asas */
+    if (!NIGHT) /* bando de passaros batendo asas */
         for (i = 0; i < 6; i++) {
             float x = wrap(120 + i * 13 + (i % 2) * 5 + anim * 14);
             float y = 52 + (i % 3) * 7 + sinf(anim * 2 + i) * 3;
@@ -789,13 +891,65 @@ static void background(void) {
             tri(x, y, x + 7, y - wing, x + 1, y + 2, c);
         }
 
-    if (lvl == 2) { /* predios com janelas */
+    if (lvl >= 2) { /* cidade viva */
+        static const int NEON[4][3] = { {255,60,160}, {60,220,255}, {255,230,60}, {120,255,120} };
+        int storm = lvl == 3;
+        if (storm) gradq(0, 0, 400, 121, RGBA(8,8,22,105), RGBA(8,8,22,35), RGBA(8,8,22,105), RGBA(8,8,22,35)); /* ceu de tempestade */
+        /* brilho alaranjado da cidade no horizonte */
+        gradq(0, 66, 400, 121, RGBA(255,130,70,0), RGBA(255,130,70,storm ? 40 : 58), RGBA(255,130,70,0), RGBA(255,130,70,storm ? 40 : 58));
+        if (!storm) { /* aviao piscando e holofotes varrendo o ceu */
+            float ax = wrap(anim * 9), ay = 22 + sinf(anim * .3f) * 4;
+            rect(ax, ay, 2, 1, RGB(230,230,255));
+            if (((int)(anim * 2)) % 2) rect(ax + 2, ay - 1, 1, 1, RGB(255,40,40));
+            for (i = 0; i < 2; i++) {
+                float sx = wrap(i * 180 + 40 - bgx), tx = sx + sinf(anim * .5f + i * 2) * 90;
+                tri_g(sx - 2, 118, tx - 9, 4, tx + 9, 4, RGBA(220,235,255,60), RGBA(220,235,255,0), RGBA(220,235,255,0));
+            }
+        }
+        /* camada de longe: predios baixos e escuros */
+        for (i = 0; i < 18; i++) {
+            float x = wrap(i * 29 - bgx * .55f), h = 14 + (i * 19) % 26;
+            rect(x, 121 - h, 22, h, RGB(16,14,42));
+            for (j = 0; j < 8; j++)
+                if ((i * 5 + j * 7) % 6 < 2) rect(x + 3 + (j % 3) * 6, 121 - h + 3 + (j / 3) * 7, 2, 3, RGB(130,150,200));
+        }
+        /* camada do meio: janelas que acendem e apagam, neon, antenas e telao */
         for (i = 0; i < 14; i++) {
             float x = wrap(i * 37 - bgx), h = 22 + (i * 31) % 42;
             rect(x, 121 - h, 29, h, i % 2 ? RGB(20,18,48) : RGB(30,26,62));
-            for (j = 0; j < 20; j++)
-                if ((i * 7 + j * 3) % 5 < 2 && 6 + (j / 4) * 8 < h)
-                    rect(x + 3 + (j % 4) * 7, 121 - h + 4 + (j / 4) * 8, 3, 4, RGB(255,215,100));
+            for (j = 0; j < 20; j++) {
+                int on = (i * 7 + j * 3) % 5 < 2, w2 = (i + j) % 7;
+                if (((int)(anim * .8f + i * 1.7f + j * .53f)) % 13 == 0) on = !on; /* acende e apaga */
+                if (on && 6 + (j / 4) * 8 < h)
+                    rect(x + 3 + (j % 4) * 7, 121 - h + 4 + (j / 4) * 8, 3, 4,
+                         w2 == 0 ? RGB(150,210,255) : w2 == 1 ? RGB(255,170,200) : RGB(255,215,100));
+            }
+            if (h > 50) { /* antena com luz vermelha piscando */
+                rect(x + 14, 121 - h - 8, 1, 8, RGB(70,70,100));
+                if (sinf(anim * 3 + i) > .4f) {
+                    rect(x + 13, 121 - h - 10, 3, 3, RGB(255,40,40));
+                    glow(x + 14.5f, 121 - h - 8, 7, 7, 255, 40, 40, 70);
+                }
+            }
+            if (i % 3 == 1) { /* letreiro de neon pulsando */
+                const int *nc = NEON[(i / 3) % 4];
+                float b = .75f + .25f * sinf(anim * 4 + i);
+                rect(x + 4, 121 - h - 4, 20, 4, RGB((int)(nc[0] * b), (int)(nc[1] * b), (int)(nc[2] * b)));
+                glow(x + 14, 121 - h - 2, 24, 11, nc[0], nc[1], nc[2], (int)(45 + 25 * b));
+            }
+            if (i == 5) { /* telao trocando de cor */
+                static const int TV[4][3] = { {255,90,60}, {70,140,255}, {255,210,60}, {90,230,140} };
+                const int *tc = TV[((int)(anim * .6f)) % 4];
+                rect(x + 5, 121 - h + 6, 19, 12, RGB(tc[0], tc[1], tc[2]));
+                glow(x + 14, 121 - h + 12, 26, 14, tc[0], tc[1], tc[2], 60);
+            }
+        }
+        /* via elevada com carros passando */
+        rect(0, 119, 400, 2, RGB(18,16,40));
+        for (i = 0; i < 22; i++) {
+            int dir = i % 2 ? 1 : -1;
+            float x = wrap(i * 19 + dir * anim * (14 + (i % 5) * 3));
+            rect(x, 119, 2, 1, dir > 0 ? RGB(255,245,200) : RGB(255,50,40));
         }
         return;
     }
@@ -840,21 +994,21 @@ static void glow(float x, float y, float rx, float ry, int r, int g, int b, int 
 /* cor com a luz de cada pista: por do sol quente, noite escura e azulada */
 static u64 tone(int r, int g, int b) {
     if (lvl == 1) { r = r * 21 / 20; g = g * 8 / 9; b = b * 3 / 4; }
-    else if (lvl == 2) { r = r * 9 / 20; g = g * 9 / 20; b = b * 13 / 20; }
+    else if (lvl >= 2) { r = r * 9 / 20; g = g * 9 / 20; b = b * 13 / 20; }
     if (r > 255) r = 255;
     return RGB(r, g, b);
 }
 
 /* neblina no horizonte: o que esta longe fica esmaecido */
 static void haze(void) {
-    static const int H[3][3] = { {205,232,250}, {255,190,150}, {45,35,90} };
+    static const int H[4][3] = { {205,232,250}, {255,190,150}, {45,35,90}, {35,40,70} };
     int r = H[lvl][0], g = H[lvl][1], b = H[lvl][2];
     u64 c0, c1;
     if (rain) { /* tempo fechado: neblina cinza e mais densa */
-        r = lvl == 2 ? 30 : 150; g = lvl == 2 ? 35 : 158; b = lvl == 2 ? 55 : 170;
+        r = NIGHT ? 30 : 150; g = NIGHT ? 35 : 158; b = NIGHT ? 55 : 170;
         c0 = RGBA(r, g, b, 0); c1 = RGBA(r, g, b, 125);
         gradq(0, 0, 400, 121, RGBA(r, g, b, 90), RGBA(r, g, b, 40), RGBA(r, g, b, 90), RGBA(r, g, b, 40));
-        rect(0, 0, 400, 240, RGBA(40, 50, 65, lvl == 2 ? 24 : 42)); /* asfalto e tudo mais escuro */
+        rect(0, 0, 400, 240, RGBA(40, 50, 65, NIGHT ? 24 : 42)); /* asfalto e tudo mais escuro */
     } else {
         c0 = RGBA(r, g, b, 0); c1 = RGBA(r, g, b, 88);
     }
@@ -864,23 +1018,31 @@ static void haze(void) {
 
 static void rain_fx(void) {
     int i;
-    for (i = 0; i < 110; i++) {
+    for (i = 0; i < (lvl == 3 ? 170 : 110); i++) {
         float x = fmodf(i * 97.0f + (i % 7) * 13, 400);
         float y = fmodf(anim * 420 + i * 53.0f, 250) - 10;
-        rect(x, y, 1, 7 + (i % 3) * 3, RGBA(205, 220, 240, 60));
+        rect(x, y, 1.2f, 7 + (i % 3) * 3, RGBA(205, 220, 240, 85));
     }
     if (flash > 0) rect(0, 0, 400, 240, RGBA(255, 255, 255, (int)(flash * 70)));
 }
 
-static void night_lights(void) {
+static void quad_g(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4,
+                   u64 c1, u64 c2, u64 c3, u64 c4) {
+    gsKit_prim_quad_gouraud(gs, SX(x1), SY(y1), SX(x2), SY(y2), SX(x3), SY(y3), SX(x4), SY(y4), 0, c1, c2, c3, c4);
+}
+
+/* farois: dois feixes paralelos seguindo a direcao do carro, poca de luz no asfalto e brilho no capo */
+static void night_lights(const Pt *p) {
     float bx = 200 + steer * 14;
-    int k;
+    int n = 14, m = 6, k, a = rain ? 100 : 80;
+    float fx = p[n].x + px * p[n].w, fy = p[n].y, fw = p[n].w;
+    u64 near = RGBA(255, 246, 205, a), far = RGBA(255, 246, 205, 0);
     for (k = -1; k <= 1; k += 2) {
-        u64 c = RGBA(255, 245, 200, 55), e = RGBA(255, 245, 200, 0);
-        tri_g(bx + k * 22, 216, bx + k * 107, 134, bx - k * 8, 134, c, e, e);
-        glow(bx + k * 24, 206, 26, 14, 255, 245, 200, 55);
+        quad_g(bx + k * 30, 192, bx + k * 14, 192, fx + k * fw * .45f, fy, fx + k * fw * .10f, fy, near, near, far, far);
+        glow(bx + k * 24, 190, 30, 14, 255, 246, 205, rain ? 80 : 65);
     }
-    glow(bx, 172, 80, 32, 255, 245, 200, 40);
+    glow(p[m].x + px * p[m].w, p[m].y, p[m].w * .55f, (p[m - 1].y - p[m + 1].y) * 1.4f + 3, 255, 246, 205, 70);
+    glow(bx, 178, 72, 22, 255, 246, 205, 35);
 }
 
 static void post_fx(void) {
@@ -910,7 +1072,7 @@ static void post_fx(void) {
         }
     }
     /* ofuscamento do sol e reflexos na lente */
-    if (lvl < 2) {
+    if (!NIGHT) {
         float sx = 250, sy = lvl ? 78 : 36;
         glow(sx, sy, 130, 105, 255, 235, 170, 60);
         glow(sx, sy, 55, 45, 255, 250, 220, 55);
@@ -962,7 +1124,7 @@ static void draw_title(void) {
 }
 
 static void draw_options(void) {
-    static const char *names[3] = { "LITORAL", "SERRA", "CIDADE" };
+    static const char *names[4] = { "LITORAL", "SERRA", "CIDADE", "CIDADE CHUVA" };
     static const char *skills[3] = { "FÁCIL", "NORMAL", "DIFÍCIL" };
     static const char *cars_n[4] = { "EQUILIBRADO", "VELOZ", "ADERENTE", "RESISTENTE" };
     static const char *cars_d[4] = { "BOM EM TUDO", "MAIS RÁPIDO, MENOS ADERÊNCIA",
@@ -976,7 +1138,7 @@ static void draw_options(void) {
     rect(22, 6, 356, 3, blue); rect(22, 231, 356, 3, blue);
     rect(22, 6, 3, 228, blue); rect(375, 6, 3, 228, blue);
     ctext("OPÇÕES", 16, 4, gold);
-    car_brake = 0; car_spray = 0;
+    car_brake = 0; car_spray = 0; car_roll = car_pitch = car_bounce = car_yaw = car_spd = 0; car_spin = 0;
     car(340, 44, 44, CAR_COL[car_sel], 0); /* previa do carro escolhido */
     for (i = 0; i < 5; i++) {
         float y = 52 + i * 30;
@@ -999,8 +1161,8 @@ static void draw_options(void) {
 
 static void draw(void) {
     static Pt p[DIST];
-    u64 gA[3] = { RGB(232,200,120), RGB(47,143,58), RGB(48,48,74) };
-    u64 gB[3] = { RGB(220,184,102), RGB(39,124,49), RGB(40,40,62) };
+    u64 gA[4] = { RGB(232,200,120), RGB(47,143,58), RGB(48,48,74), RGB(30,32,50) };
+    u64 gB[4] = { RGB(220,184,102), RGB(39,124,49), RGB(40,40,62), RGB(24,26,42) };
     u64 white = RGB(255,255,255), yellow = RGB(255,204,31);
     int base = (int)(pz / SEG), n, k;
     float pct = fmodf(pz, SEG) / SEG, dx = -road[base % LEN] * pct, ox = 0;
@@ -1014,9 +1176,9 @@ static void draw(void) {
 
     for (n = 0; n < DIST; n++) {
         float d = (n + 1 - pct) * SEG, s = 160 / (d + 120);
-        p[n].x = 200 + (ox - px * 1000) * s;
+        p[n].x = 200 + (ox - px * 1000 * RW) * s;
         p[n].y = 120 + 630 * s;
-        p[n].w = 1000 * s;
+        p[n].w = 1000 * RW * s;
         p[n].i = base + n;
         ox += dx * 22;
         dx += road[(base + n) % LEN] * .55f;
@@ -1090,7 +1252,7 @@ static void draw(void) {
                 float sway = 0;
                 if (hit_time > 0 && a.i == hit_seg && k == hit_side)
                     sway = sinf(hit_time * 22) * hit_time * .18f;
-                tree(a.x + a.w * 1.5f * k, a.y, a.w * .85f, sway * a.w);
+                tree(a.x + a.w * 1.5f * k, a.y, a.w * .85f / RW, sway * a.w / RW);
             }
         for (k = 0; k < NCARS; k++) {
             float m = (cars[k].z - pz) / SEG + pct - 1;
@@ -1098,7 +1260,9 @@ static void draw(void) {
                 float f = m - n, w = a.w + (b.w - a.w) * f;
                 car_brake = fabsf(road[(int)(cars[k].z / SEG) % LEN]) > 1.1f;
                 car_spray = raceTime > 1 ? 1.0f : 0;
-                car(a.x + (b.x - a.x) * f + cars[k].x * w, a.y + (b.y - a.y) * f, w * .55f, cars[k].col, 0);
+                car_roll = cars[k].roll; car_yaw = cars[k].yaw; car_pitch = 0;
+                car_bounce = sinf(anim * 40 + k) * .08f; car_spin = cars[k].z / 520; car_spd = cars[k].v;
+                car(a.x + (b.x - a.x) * f + cars[k].x * w, a.y + (b.y - a.y) * f, w * .34f, cars[k].col, 0);
             }
         }
     }
@@ -1108,14 +1272,15 @@ static void draw(void) {
         draw_options();
         return;
     }
-    if (lvl == 2) night_lights();
+    if (NIGHT || rain) night_lights(p);
     {
         float jolt = shake > 0 ? (((int)(raceTime * 30)) % 2 ? 3 : -3) : 0;
         float cx = 200 + steer * 14 + jolt;
-        float bob = sinf(pz * .015f) * (speed / 11000) * 1.2f; /* suspensao */
         car_brake = (held_now & PAD_SQUARE) && speed > 800;
         car_spray = speed > 8000 ? 1.0f : speed / 8000;
-        car(cx, 230 + fabsf(jolt) * .5f + bob, 100, CAR_COL[car_sel], 0);
+        car_roll = c_roll; car_pitch = c_pitch; car_yaw = c_yaw; car_spin = c_spin_ph; car_spd = speed;
+        car_bounce = c_bounce + (speed < 300 ? sinf(anim * 70) * .12f : 0); /* motor em marcha lenta vibra */
+        car(cx, 230 + fabsf(jolt) * .5f, 88, CAR_COL[car_sel], 0);
         if (dmg > .4f) { /* motor batido solta fumaca, e fogo se estiver muito ruim */
             int q;
             for (q = 0; q < 4; q++) {
@@ -1132,7 +1297,7 @@ static void draw(void) {
                 quad(cx + k, 221, 3, cx + k, 221 + len * .6f, .5f, RGB(255,240,90));
             }
         }
-        if (((held_now & PAD_SQUARE) && fabsf(steer) > .5f && speed > 5000) || slide > .15f) {
+        if (((held_now & PAD_SQUARE) && fabsf(steer) > .5f && speed > 5000) || slide > .15f || wheelspin > .15f) {
             rect(cx - 62, 222, 14, 10, RGB(210,210,210));
             rect(cx + 48, 222, 14, 10, RGB(210,210,210));
         }
