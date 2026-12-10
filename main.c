@@ -230,9 +230,12 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
     for (k = -1; k <= 1; k += 2) {
         float tx = cx + k * .385f * w, hw = .115f * w; /* embaixo da carroceria */
         float ty = cy - k * car_roll * .012f * h + .20f * k * sg * .385f * ey * h;      /* o pneu externo comprime, o interno estica */
-        quad(tx, ty, hw * .75f, tx, ty - .07f*h, hw, black);
-        quad(tx, ty - .07f*h, hw, tx, ty - .35f*h, hw, black);
-        quad(tx, ty - .35f*h, hw, tx, ty - .43f*h, hw * .75f, black);
+        /* a carroceria inclina (lean) e o pneu acompanha: base no chao, topo deslocado como o corpo (antes ficava reto e sobrava
+           uma faixa preta solta ao lado do carro nas curvas) */
+        quad(tx, ty, hw * .75f, tx + lean * .07f, ty - .07f*h, hw, black);
+        quad(tx + lean * .07f, ty - .07f*h, hw, tx + lean * .35f, ty - .35f*h, hw, black);
+        quad(tx + lean * .35f, ty - .35f*h, hw, tx + lean * .43f, ty - .43f*h, hw * .75f, black);
+        tx += lean * .20f; /* detalhes (sulcos, aro, friso) seguem a altura media do pneu */
         if (w > 30) {
             int j;
             float roll = fmodf(car_spin, 1.0f); /* sulcos girando com a roda */
