@@ -23,12 +23,21 @@ Jogo de corrida arcade em pseudo-3D para PlayStation 2, no estilo dos clássicos
 ## Como jogar
 
 - 2 voltas contra 11 rivais. Chegando entre os 3 primeiros, você avança de pista.
-- Pistas: Litoral, Serra (pôr do sol) e Cidade (noite).
+- Pistas: Litoral, Serra (pôr do sol), Cidade (noite) e Cidade Chuva (noite com tempestade, sempre na chuva). Chegando entre os 3 primeiros você avança até a última.
 - O box é a faixa amarela e azul no lado esquerdo, um pouco depois da largada. Passe devagar para encher mais.
 - Sem combustível, o carro fica lento, mas ainda anda até o box.
 - Areia reduz a velocidade. Bater em carros, árvores ou postes empurra o carro.
 
 ## Recursos
+
+- Animação do carro: a carroceria rola nas curvas, afunda ao acelerar e levanta ao frear (suspensão com mola), sacode na zebra, na areia e nos remendos do asfalto, o aerofólio vibra em alta velocidade e o carro gira levemente na curva mostrando a lateral. As rodas giram com a velocidade e viram borrão em alta. Depois de uma batida forte o carro roda
+- Direção: a aderência diminui de forma progressiva perto do limite, frear na curva faz o carro entrar mais e deixa a traseira leve, acelerar na curva faz o carro abrir, e o carro patina na largada (mais na chuva)
+
+- Cidade viva: janelas que acendem e apagam, neons pulsando, telão, antenas piscando, holofotes, avião e carros passando na via elevada
+- Faróis melhores: dois feixes que seguem a direção do carro, poça de luz no asfalto e brilho no capô; postes com cone de luz
+
+- Pista mais larga e mais longa (cada volta dura bem mais), com carros menores em relação a ela
+- Aceleração por marcha: arrancada progressiva, as marchas altas puxam mais devagar, e o motor e o freio têm resposta mais realista
 
 - Dano e desgaste: batidas tiram potência e fazem o carro puxar para um lado (fumaça e fogo quando está ruim); o pneu gasta mais com derrapagem, freada e escorregão. O box agora também troca pneus e conserta o carro
 - Rivais mais espertos: desviam de quem está na frente, ultrapassam pelo lado com espaço, abrem espaço quando você emparelha e pegam a curva por dentro. No nível difícil alguns fecham a porta
