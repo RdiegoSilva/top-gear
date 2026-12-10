@@ -16,8 +16,10 @@ jobs:
 
       - name: Compilar
         run: |
+          ls -la
           docker run --rm -v "$PWD":/src -w /src ps2dev/ps2dev:latest \
             sh -c "apk add --no-cache make && make clean && make"
+          ls -la
 
       - name: Publicar o ELF
         uses: softprops/action-gh-release@v2
@@ -25,3 +27,4 @@ jobs:
           tag_name: turbo-latest
           name: Turbo Estrada (última versão)
           files: turbo.elf
+          fail_on_unmatched_files: true
