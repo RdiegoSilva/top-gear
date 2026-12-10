@@ -30,6 +30,7 @@ Jogo de corrida arcade em pseudo-3D para PlayStation 2, no estilo dos clássicos
 
 ## Recursos
 
+- Carro 3D: o carro é um modelo low-poly (lataria, cabine com vidros, rodas com aro, retrovisores, aerofólio, faróis e lanternas) que gira de verdade nas curvas e nos rodopios, mostrando a lateral e até a frente, com luz de cima. Carros muito pequenos e distantes usam um desenho simples
 - Animação do carro: a carroceria rola nas curvas, afunda ao acelerar e levanta ao frear (suspensão com mola), sacode na zebra, na areia e nos remendos do asfalto, o aerofólio vibra em alta velocidade e o carro gira levemente na curva mostrando a lateral. As rodas giram com a velocidade e viram borrão em alta. Depois de uma batida forte o carro roda
 - Direção: a aderência diminui de forma progressiva perto do limite, frear na curva faz o carro entrar mais e deixa a traseira leve, acelerar na curva faz o carro abrir, e o carro patina na largada (mais na chuva)
 
