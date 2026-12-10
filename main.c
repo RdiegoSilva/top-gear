@@ -200,8 +200,13 @@ static const int PAL[6][3] = {
     {220,25,35},{35,95,235},{30,170,80},{240,135,20},{215,218,225},{135,55,200} };
 
 /* trapezio: y de baixo/cima e meia largura de cada, em fracao do carro */
-#define T(y1,w1,y2,w2,c) quad(cx + lean*(y1), bcy - (y1)*h, (w1)*w, cx + lean*(y2), bcy - (y2)*h, (w2)*w, c)
-#define B(x,y,bw,bh,c) rect(cx + lean*(y) + (x)*w, bcy - (y)*h, (bw)*w, (bh)*h, c)
+/* traseira girada: a quina do lado para onde o carro aponta fica mais perto (maior e mais baixa), a outra mais longe */
+#define MX(xf,y) (cx + lean*(y) + (xf)*w)
+#define MY(xf,y) (bcy + .20f*(xf)*sg*ey*h - (y)*h*(1.0f + .24f*(xf)*sg*ey))
+#define PQ(xa,ya,xb,yb,xc,yc,xd,yd,c) gsKit_prim_quad(gs, SX(MX(xa,ya)), SY(MY(xa,ya)), SX(MX(xb,yb)), SY(MY(xb,yb)), \
+                                                      SX(MX(xc,yc)), SY(MY(xc,yc)), SX(MX(xd,yd)), SY(MY(xd,yd)), 0, c)
+#define T(y1,w1,y2,w2,c) PQ(-(w1),(y1),(w1),(y1),-(w2),(y2),(w2),(y2),c)
+#define B(x,y,bw,bh,c) PQ((x),(y),(x)+(bw),(y),(x),(y)-(bh),(x)+(bw),(y)-(bh),c)
 
 static void car(float cx, float cy, float w, int p, float lean_unused) {
     float h = w * 0.52f;
@@ -217,14 +222,14 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
     if (w < 3) return;
     (void)lean_unused;
     if (w > 14 && ey > .05f) { /* vista 3/4: a traseira encurta e o carro todo se desloca para abrir espaco para a lateral */
-        w = w0 * (1.0f - .10f * ey);
-        cx -= sg * ey * .12f * w0;
+        w = w0 * (1.0f - .18f * ey);
+        cx -= sg * ey * .14f * w0;
     }
-    side_e = ey * .24f * w0;
+    side_e = ey * .27f * w0;
     quad(cx, cy + .09f*h, .68f*w, cx, cy - .10f*h, .58f*w, RGBA(0,0,0,80)); /* sombra translucida */
     for (k = -1; k <= 1; k += 2) {
         float tx = cx + k * .385f * w, hw = .115f * w; /* embaixo da carroceria */
-        float ty = cy - k * car_roll * .012f * h;      /* o pneu externo comprime, o interno estica */
+        float ty = cy - k * car_roll * .012f * h + .20f * k * sg * .385f * ey * h;      /* o pneu externo comprime, o interno estica */
         quad(tx, ty, hw * .75f, tx, ty - .07f*h, hw, black);
         quad(tx, ty - .07f*h, hw, tx, ty - .35f*h, hw, black);
         quad(tx, ty - .35f*h, hw, tx, ty - .43f*h, hw * .75f, black);
@@ -254,10 +259,10 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         float e = side_e;
         /* ponto na lateral: t = 0 na traseira, 1 na frente; y e a altura; hw a meia largura da traseira naquela altura */
         #define SPX(t,y,hw) (cx + lean*(y) + sg*((hw)*w + e*(t)))
-        #define SPY(t,y) (bcy - (.14f + ((y) - .14f)*(1.0f - .20f*(t)) + .05f*(t))*h)
+        #define SPY(t,y,hw) (bcy + .20f*(hw)*ey*h - (.14f + ((y) - .14f)*(1.0f - .20f*(t)) + .05f*(t))*h*(1.0f + .24f*(hw)*ey))
         #define SQ(t1,y1,w1,t2,y2,w2,t3,y3,w3,t4,y4,w4,c) \
-            gsKit_prim_quad(gs, SX(SPX(t1,y1,w1)), SY(SPY(t1,y1)), SX(SPX(t2,y2,w2)), SY(SPY(t2,y2)), \
-                            SX(SPX(t3,y3,w3)), SY(SPY(t3,y3)), SX(SPX(t4,y4,w4)), SY(SPY(t4,y4)), 0, c)
+            gsKit_prim_quad(gs, SX(SPX(t1,y1,w1)), SY(SPY(t1,y1,w1)), SX(SPX(t2,y2,w2)), SY(SPY(t2,y2,w2)), \
+                            SX(SPX(t3,y3,w3)), SY(SPY(t3,y3,w3)), SX(SPX(t4,y4,w4)), SY(SPY(t4,y4,w4)), 0, c)
         /* lataria: soleira escura e flanco */
         SQ(0,.20f,.4375f, 0,.30f,.50f, 1,.20f,.4375f, 1,.30f,.50f, dark);
         SQ(0,.30f,.50f,   0,.58f,.48f, 1,.30f,.50f,   1,.58f,.48f, mid);
@@ -274,7 +279,7 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         SQ(0,.77f,.52f, 0,.86f,.50f, .55f,.77f,.52f, .55f,.86f,.50f, dark);
         /* roda traseira vista de lado */
         if (w > 20) {
-            float t = .22f, hwr = e * .16f, rx = SPX(t, .28f, .50f), rb = SPY(t, .14f), rt = SPY(t, .40f);
+            float t = .22f, hwr = e * .16f, rx = SPX(t, .28f, .50f), rb = SPY(t, .14f, .50f), rt = SPY(t, .40f, .50f);
             quad(rx, rb, hwr, rx, rt, hwr, black);
             quad(rx, rb - (rb - rt) * .2f, hwr * .5f, rx, rt + (rb - rt) * .2f, hwr * .5f, RGB(150,155,165));
         }
@@ -306,8 +311,8 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         B( .19f, .52f, .24f, .11f, tl);
         if (w > 10 && (car_brake || NIGHT)) { /* brilho das lanternas */
             int ga = car_brake ? 110 : 55;
-            glow(cx + lean*.5f - .31f*w, bcy - .575f*h, .30f*w, .22f*h, 255, 50, 30, ga);
-            glow(cx + lean*.5f + .31f*w, bcy - .575f*h, .30f*w, .22f*h, 255, 50, 30, ga);
+            glow(MX(-.31f,.575f), MY(-.31f,.575f), .30f*w, .22f*h, 255, 50, 30, ga);
+            glow(MX(.31f,.575f), MY(.31f,.575f), .30f*w, .22f*h, 255, 50, 30, ga);
         }
     }
     if (w > 30) {
