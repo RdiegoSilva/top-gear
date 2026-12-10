@@ -263,6 +263,18 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         #define SQ(t1,y1,w1,t2,y2,w2,t3,y3,w3,t4,y4,w4,c) \
             gsKit_prim_quad(gs, SX(SPX(t1,y1,w1)), SY(SPY(t1,y1,w1)), SX(SPX(t2,y2,w2)), SY(SPY(t2,y2,w2)), \
                             SX(SPX(t3,y3,w3)), SY(SPY(t3,y3,w3)), SX(SPX(t4,y4,w4)), SY(SPY(t4,y4,w4)), 0, c)
+        /* roda traseira vista de lado: elipse estreita (lateral encurtada pela perspectiva), desenhada antes do flanco
+           para o vao da roda cobrir a metade de cima e ela ficar presa a carroceria */
+        if (w > 20) {
+            float t = .20f, wy = .21f;
+            float rx = fmaxf(e * .11f, .02f * w), ry = wy * h * (1.0f + .12f * ey);
+            float rcx = SPX(t, wy, .50f), rcy = SPY(t, wy, .50f);
+            oval(rcx, rcy, rx, ry, black);
+            if (w > 30) {
+                oval(rcx, rcy, rx * .62f, ry * .62f, RGB(96,100,110));  /* aro */
+                oval(rcx, rcy, rx * .30f, ry * .30f, RGB(170,175,186)); /* cubo */
+            }
+        }
         /* lataria: soleira escura e flanco */
         SQ(0,.20f,.4375f, 0,.30f,.50f, 1,.20f,.4375f, 1,.30f,.50f, dark);
         SQ(0,.30f,.50f,   0,.58f,.48f, 1,.30f,.50f,   1,.58f,.48f, mid);
@@ -275,14 +287,9 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
             SQ(.06f,.73f,.355f, .06f,.94f,.255f, .72f,.73f,.355f, .46f,.94f,.255f, glass);
             SQ(.34f,.73f,.355f, .27f,.94f,.255f, .37f,.73f,.355f, .30f,.94f,.255f, dark); /* coluna B */
         }
-        /* endplate do aerofolio */
-        SQ(0,.77f,.52f, 0,.86f,.50f, .55f,.77f,.52f, .55f,.86f,.50f, dark);
-        /* roda traseira vista de lado */
-        if (w > 20) {
-            float t = .22f, hwr = e * .16f, rx = SPX(t, .28f, .50f), rb = SPY(t, .14f, .50f), rt = SPY(t, .40f, .50f);
-            quad(rx, rb, hwr, rx, rt, hwr, black);
-            quad(rx, rb - (rb - rt) * .2f, hwr * .5f, rx, rt + (rb - rt) * .2f, hwr * .5f, RGB(150,155,165));
-        }
+        /* endplate do aerofolio: placa curta e alta presa na ponta da asa (antes saia 0,55 para fora e virava espinho) */
+        SQ(0,.72f,.50f, 0,.92f,.50f, .14f,.72f,.50f, .14f,.92f,.50f, dark);
+        SQ(0,.90f,.50f, 0,.92f,.50f, .14f,.90f,.50f, .14f,.92f,.50f, light);
         #undef SQ
         #undef SPY
         #undef SPX
