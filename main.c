@@ -217,10 +217,10 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
     if (w < 3) return;
     (void)lean_unused;
     if (w > 14 && ey > .05f) { /* vista 3/4: a traseira encurta e o carro todo se desloca para abrir espaco para a lateral */
-        w = w0 * (1.0f - .20f * ey);
-        cx -= sg * ey * .21f * w0;
+        w = w0 * (1.0f - .10f * ey);
+        cx -= sg * ey * .12f * w0;
     }
-    side_e = ey * .42f * w0;
+    side_e = ey * .24f * w0;
     quad(cx, cy + .09f*h, .68f*w, cx, cy - .10f*h, .58f*w, RGBA(0,0,0,80)); /* sombra translucida */
     for (k = -1; k <= 1; k += 2) {
         float tx = cx + k * .385f * w, hw = .115f * w; /* embaixo da carroceria */
@@ -254,7 +254,7 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         float e = side_e;
         /* ponto na lateral: t = 0 na traseira, 1 na frente; y e a altura; hw a meia largura da traseira naquela altura */
         #define SPX(t,y,hw) (cx + lean*(y) + sg*((hw)*w + e*(t)))
-        #define SPY(t,y) (bcy - (.14f + ((y) - .14f)*(1.0f - .14f*(t)) + .075f*(t))*h)
+        #define SPY(t,y) (bcy - (.14f + ((y) - .14f)*(1.0f - .20f*(t)) + .05f*(t))*h)
         #define SQ(t1,y1,w1,t2,y2,w2,t3,y3,w3,t4,y4,w4,c) \
             gsKit_prim_quad(gs, SX(SPX(t1,y1,w1)), SY(SPY(t1,y1)), SX(SPX(t2,y2,w2)), SY(SPY(t2,y2)), \
                             SX(SPX(t3,y3,w3)), SY(SPY(t3,y3)), SX(SPX(t4,y4,w4)), SY(SPY(t4,y4)), 0, c)
@@ -270,19 +270,13 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
             SQ(.06f,.73f,.355f, .06f,.94f,.255f, .72f,.73f,.355f, .46f,.94f,.255f, glass);
             SQ(.34f,.73f,.355f, .27f,.94f,.255f, .37f,.73f,.355f, .30f,.94f,.255f, dark); /* coluna B */
         }
-        /* roda traseira (de lado, saindo do arco) e roda dianteira menor */
+        /* endplate do aerofolio */
+        SQ(0,.77f,.52f, 0,.86f,.50f, .55f,.77f,.52f, .55f,.86f,.50f, dark);
+        /* roda traseira vista de lado */
         if (w > 20) {
-            float t, hwr, ytop = .46f;
-            for (k = 0; k < 2; k++) {
-                float rx, rb, rt;
-                t = k ? .80f : .17f;
-                hwr = e * (k ? .095f : .115f);
-                rx = SPX(t, .28f, .50f);
-                rb = SPY(t, .13f); rt = SPY(t, ytop);
-                quad(rx, rb, hwr, rx, rt, hwr, black);
-                quad(rx, rb - (rb - rt) * .22f, hwr * .55f, rx, rt + (rb - rt) * .22f, hwr * .55f, RGB(150,155,165));
-                rect(rx - hwr * .18f, (rb + rt) * .5f - .02f * h, hwr * .36f, .04f * h, RGB(60,60,68));
-            }
+            float t = .22f, hwr = e * .16f, rx = SPX(t, .28f, .50f), rb = SPY(t, .14f), rt = SPY(t, .40f);
+            quad(rx, rb, hwr, rx, rt, hwr, black);
+            quad(rx, rb - (rb - rt) * .2f, hwr * .5f, rx, rt + (rb - rt) * .2f, hwr * .5f, RGB(150,155,165));
         }
         #undef SQ
         #undef SPY
