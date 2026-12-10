@@ -218,9 +218,9 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
     (void)lean_unused;
     if (w > 14 && ey > .05f) { /* vista 3/4: a traseira encurta e o carro todo se desloca para abrir espaco para a lateral */
         w = w0 * (1.0f - .20f * ey);
-        cx -= sg * ey * .15f * w0;
+        cx -= sg * ey * .21f * w0;
     }
-    side_e = ey * .60f * w0;
+    side_e = ey * .42f * w0;
     quad(cx, cy + .09f*h, .68f*w, cx, cy - .10f*h, .58f*w, RGBA(0,0,0,80)); /* sombra translucida */
     for (k = -1; k <= 1; k += 2) {
         float tx = cx + k * .385f * w, hw = .115f * w; /* embaixo da carroceria */
@@ -250,41 +250,49 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         glow(cx + .31f*w, cy + .30f*h, .17f*w, .5f*h, 255, 50, 30, car_brake ? 60 : 32);
         if (car_spray > 0) glow(cx, cy - .45f*h, .6f*w, .45f*h, 220, 230, 240, (int)(58 * car_spray));
     }
+    if (w > 14 && ey > .08f) { /* carro girado: a lateral nasce da quina da traseira e some em perspectiva */
+        float e = side_e;
+        /* ponto na lateral: t = 0 na traseira, 1 na frente; y e a altura; hw a meia largura da traseira naquela altura */
+        #define SPX(t,y,hw) (cx + lean*(y) + sg*((hw)*w + e*(t)))
+        #define SPY(t,y) (bcy - (.14f + ((y) - .14f)*(1.0f - .14f*(t)) + .075f*(t))*h)
+        #define SQ(t1,y1,w1,t2,y2,w2,t3,y3,w3,t4,y4,w4,c) \
+            gsKit_prim_quad(gs, SX(SPX(t1,y1,w1)), SY(SPY(t1,y1)), SX(SPX(t2,y2,w2)), SY(SPY(t2,y2)), \
+                            SX(SPX(t3,y3,w3)), SY(SPY(t3,y3)), SX(SPX(t4,y4,w4)), SY(SPY(t4,y4)), 0, c)
+        /* lataria: soleira escura e flanco */
+        SQ(0,.20f,.4375f, 0,.30f,.50f, 1,.20f,.4375f, 1,.30f,.50f, dark);
+        SQ(0,.30f,.50f,   0,.58f,.48f, 1,.30f,.50f,   1,.58f,.48f, mid);
+        /* friso de luz no ombro e linha de cintura */
+        SQ(0,.58f,.48f,   0,.68f,.40f, 1,.58f,.48f,   1,.68f,.40f, light);
+        SQ(0,.44f,.49f,   0,.47f,.49f, 1,.44f,.49f,   1,.47f,.49f, dark);
+        /* cabine: rebate para a frente com o para-brisa inclinado */
+        SQ(0,.68f,.37f,   0,1.00f,.24f, .86f,.68f,.37f, .52f,.99f,.24f, dark);
+        if (w > 30) { /* vidro lateral, recuado dentro da cabine */
+            SQ(.06f,.73f,.355f, .06f,.94f,.255f, .72f,.73f,.355f, .46f,.94f,.255f, glass);
+            SQ(.34f,.73f,.355f, .27f,.94f,.255f, .37f,.73f,.355f, .30f,.94f,.255f, dark); /* coluna B */
+        }
+        /* roda traseira (de lado, saindo do arco) e roda dianteira menor */
+        if (w > 20) {
+            float t, hwr, ytop = .46f;
+            for (k = 0; k < 2; k++) {
+                float rx, rb, rt;
+                t = k ? .80f : .17f;
+                hwr = e * (k ? .095f : .115f);
+                rx = SPX(t, .28f, .50f);
+                rb = SPY(t, .13f); rt = SPY(t, ytop);
+                quad(rx, rb, hwr, rx, rt, hwr, black);
+                quad(rx, rb - (rb - rt) * .22f, hwr * .55f, rx, rt + (rb - rt) * .22f, hwr * .55f, RGB(150,155,165));
+                rect(rx - hwr * .18f, (rb + rt) * .5f - .02f * h, hwr * .36f, .04f * h, RGB(60,60,68));
+            }
+        }
+        #undef SQ
+        #undef SPY
+        #undef SPX
+    }
     T(.14f, .40f, .30f, .50f, dark);          /* para-choque */
     T(.30f, .50f, .58f, .48f, body);          /* traseira */
     T(.58f, .48f, .68f, .40f, light);         /* quina com brilho */
     T(.68f, .37f, 1.00f, .24f, mid);          /* cabine */
     T(.70f, .31f, .94f, .21f, glass);         /* vidro */
-    if (w > 14 && ey > .08f) { /* carro girado: aparece a lateral do lado para onde ele aponta */
-        float e = side_e;
-        float ax = cx + sg * .43f * w + lean * .18f, ay = bcy - .16f * h;   /* canto de tras, embaixo */
-        float bx = cx + sg * .49f * w + lean * .58f, by = bcy - .60f * h;   /* canto de tras, em cima */
-        float fx = sg * e, fb = sg * e * .90f;
-        float cx2 = cx + sg * .31f * w + lean * .70f, cy2 = bcy - .68f * h; /* base da cabine */
-        float cx3 = cx + sg * .22f * w + lean * 1.00f, cy3 = bcy - 1.00f * h; /* topo da cabine */
-        /* lataria */
-        gsKit_prim_quad(gs, SX(ax), SY(ay), SX(bx), SY(by), SX(ax + fx), SY(ay - .07f * h), SX(bx + fb), SY(by - .12f * h), 0, mid);
-        /* parte de baixo (soleira) mais escura */
-        gsKit_prim_quad(gs, SX(ax), SY(ay), SX(ax + (bx - ax) * .30f), SY(ay + (by - ay) * .30f), SX(ax + fx), SY(ay - .07f * h),
-                        SX(ax + (bx - ax) * .30f + fx * .98f), SY(ay + (by - ay) * .30f - .08f * h), 0, dark);
-        /* friso de luz no ombro */
-        gsKit_prim_quad(gs, SX(bx), SY(by), SX(bx + .01f * w * sg), SY(by - .02f * h), SX(bx + fb), SY(by - .12f * h),
-                        SX(bx + fb + .01f * w * sg), SY(by - .14f * h), 0, light);
-        /* lateral da cabine + vidro lateral */
-        gsKit_prim_quad(gs, SX(cx2), SY(cy2), SX(cx3), SY(cy3), SX(cx2 + fx * .80f), SY(cy2 - .10f * h), SX(cx3 + fx * .55f), SY(cy3 - .12f * h), 0, dark);
-        if (w > 30)
-            gsKit_prim_quad(gs, SX(cx2 + sg * .02f * w), SY(cy2 - .04f * h), SX(cx3 + sg * .01f * w), SY(cy3 - .06f * h),
-                            SX(cx2 + fx * .72f), SY(cy2 - .12f * h), SX(cx3 + fx * .50f), SY(cy3 - .13f * h), 0, glass);
-        /* roda traseira vista de lado */
-        if (w > 20) {
-            float rx = ax + sg * e * .22f, ry = ay - .03f * h, rw = .075f * w * (.5f + ey * .5f);
-            quad(rx, ry + .05f * h, rw, rx, ry - .30f * h, rw, black);
-            quad(rx, ry, rw * .55f, rx, ry - .24f * h, rw * .55f, RGB(150,155,165));
-            rect(rx - rw * .12f, ry - .15f * h, rw * .24f, .06f * h, RGB(60,60,68));
-            /* roda da frente, menor por causa da perspectiva */
-            quad(ax + sg * e * .80f, ry - .06f * h, rw * .75f, ax + sg * e * .80f, ry - .31f * h, rw * .75f, black);
-        }
-    }
     if (w > 20) tri(cx - .22f*w, bcy - .71f*h, cx - .05f*w, bcy - .71f*h, cx - .15f*w, bcy - .93f*h, RGBA(255,255,255,40)); /* reflexo */
     if (w > 30) {
         quad(cx - .12f*w + lean*.75f, bcy - .72f*h, .03f*w, cx - .04f*w + lean*.9f, bcy - .92f*h, .03f*w, RGB(110,150,200));
