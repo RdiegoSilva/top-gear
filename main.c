@@ -202,7 +202,9 @@ static const int PAL[6][3] = {
 /* trapezio: y de baixo/cima e meia largura de cada, em fracao do carro */
 /* traseira girada: a quina do lado para onde o carro aponta fica mais perto (maior e mais baixa), a outra mais longe */
 #define MX(xf,y) (cx + lean*(y) + (xf)*w)
-#define MY(xf,y) (bcy + .20f*(xf)*sg*ey*h - (y)*h*(1.0f + .24f*(xf)*sg*ey))
+#define SKA .07f /* inclinacao da traseira na perspectiva (antes .20: a traseira entortava e o carro parecia derreter) */
+#define SKB .09f /* variacao de escala entre as quinas (antes .24) */
+#define MY(xf,y) (bcy + SKA*(xf)*sg*ey*h - (y)*h*(1.0f + SKB*(xf)*sg*ey))
 #define PQ(xa,ya,xb,yb,xc,yc,xd,yd,c) gsKit_prim_quad(gs, SX(MX(xa,ya)), SY(MY(xa,ya)), SX(MX(xb,yb)), SY(MY(xb,yb)), \
                                                       SX(MX(xc,yc)), SY(MY(xc,yc)), SX(MX(xd,yd)), SY(MY(xd,yd)), 0, c)
 #define T(y1,w1,y2,w2,c) PQ(-(w1),(y1),(w1),(y1),-(w2),(y2),(w2),(y2),c)
@@ -225,11 +227,11 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         w = w0 * (1.0f - .18f * ey);
         cx -= sg * ey * .14f * w0;
     }
-    side_e = ey * .27f * w0;
+    side_e = ey * .22f * w0;
     quad(cx, cy + .09f*h, .68f*w, cx, cy - .10f*h, .58f*w, RGBA(0,0,0,80)); /* sombra translucida */
     for (k = -1; k <= 1; k += 2) {
         float tx = cx + k * .385f * w, hw = .115f * w; /* embaixo da carroceria */
-        float ty = cy - k * car_roll * .012f * h + .20f * k * sg * .385f * ey * h;      /* o pneu externo comprime, o interno estica */
+        float ty = cy - k * car_roll * .012f * h + SKA * k * sg * .385f * ey * h;      /* o pneu externo comprime, o interno estica */
         /* a carroceria inclina (lean) e o pneu acompanha: base no chao, topo deslocado como o corpo (antes ficava reto e sobrava
            uma faixa preta solta ao lado do carro nas curvas) */
         quad(tx, ty, hw * .75f, tx + lean * .07f, ty - .07f*h, hw, black);
@@ -262,7 +264,7 @@ static void car(float cx, float cy, float w, int p, float lean_unused) {
         float e = side_e;
         /* ponto na lateral: t = 0 na traseira, 1 na frente; y e a altura; hw a meia largura da traseira naquela altura */
         #define SPX(t,y,hw) (cx + lean*(y) + sg*((hw)*w + e*(t)))
-        #define SPY(t,y,hw) (bcy + .20f*(hw)*ey*h - (.14f + ((y) - .14f)*(1.0f - .20f*(t)) + .05f*(t))*h*(1.0f + .24f*(hw)*ey))
+        #define SPY(t,y,hw) (bcy + SKA*(hw)*ey*h - (.14f + ((y) - .14f)*(1.0f - .10f*(t)) + .03f*(t))*h*(1.0f + SKB*(hw)*ey))
         #define SQ(t1,y1,w1,t2,y2,w2,t3,y3,w3,t4,y4,w4,c) \
             gsKit_prim_quad(gs, SX(SPX(t1,y1,w1)), SY(SPY(t1,y1,w1)), SX(SPX(t2,y2,w2)), SY(SPY(t2,y2,w2)), \
                             SX(SPX(t3,y3,w3)), SY(SPY(t3,y3,w3)), SX(SPX(t4,y4,w4)), SY(SPY(t4,y4,w4)), 0, c)
