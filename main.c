@@ -344,15 +344,16 @@ static void car3d(float cx, float cy, float w, int p) {
     static const float KZ[10]  = {-1.15f,-1.06f,-.93f,-.82f,-.55f, .60f, .70f, .93f,1.06f,1.15f};
     static const float KHT[10] = { .43f, .47f, .48f, .48f, .48f, .48f, .48f, .48f, .46f, .40f};
     static const float KHB[10] = { .40f, .45f, .47f, .47f, .47f, .47f, .47f, .47f, .45f, .38f};
-    static const float KYT[10] = { .365f,.385f,.385f,.385f,.385f,.385f,.385f,.365f,.32f, .28f};
+    static const float KYT[10] = { .40f, .41f, .41f, .41f, .41f, .41f, .41f, .37f, .32f, .28f};
     static const float KYB[10] = { .14f, .12f, .11f, .11f, .11f, .11f, .11f, .11f, .12f, .15f};
     /* cabine em 6 cortes (z, meia largura base/topo, altura base/topo) */
     static const float CZ[6]  = {-.82f,-.36f,-.10f,-.03f, .16f, .60f};
     static const float CHB[6] = { .46f, .46f, .46f, .46f, .46f, .47f};
     static const float CHT[6] = { .43f, .34f, .34f, .34f, .34f, .43f};
-    static const float CYT[6] = { .385f,.565f,.565f,.565f,.565f,.385f};
-    const float YB = .385f, ARCH = .345f;
-    float th = fmaxf(-2.2f, fminf(2.2f, car_yaw * 1.1f)), phi = car_roll * .05f; /* giro moderado: curva comum ~25 graus */
+    static const float CYT[6] = { .41f, .58f, .58f, .58f, .58f, .41f};
+    const float YB = .41f, ARCH = .345f;
+    float ay_ = fabsf(car_yaw), tm = fminf(ay_, .42f) + fmaxf(0.0f, ay_ - .6f) * 1.8f; /* curva: no maximo ~24 graus (traseira domina, so um pouco da lateral); rodopio (yaw > 0,6) gira mais */
+    float th = (car_yaw < 0 ? -1.0f : 1.0f) * fminf(2.2f, tm), phi = car_roll * .05f;
     float flut = w > 30 ? sinf(anim * 75) * .004f * fminf(1.0f, car_spd / 9000) : 0;
     int r = PAL[p][0], g = PAL[p][1], b = PAL[p][2], i, s;
     int glass_r = 30, glass_g = 48, glass_b = 78;
@@ -361,7 +362,7 @@ static void car3d(float cx, float cy, float w, int p) {
 
     c3_n = 0;
     { /* encolhe um pouco conforme gira, para o carro virado nao ficar enorme */
-        float k = (fabsf(th) - .25f) / .35f;
+        float k = (fabsf(th) - .45f) / .6f; /* so encolhe quando gira bastante (rodopio) */
         k = k < 0 ? 0 : (k > 1 ? 1 : k);
         c3_s = w * (1.0f - .22f * k * k * (3 - 2 * k));
     }
@@ -430,38 +431,39 @@ static void car3d(float cx, float cy, float w, int p) {
     { /* traseira: faixa escura do para-choque, lanternas, placa e escapamentos */
         float hw24 = KHB[0] + (KHT[0] - KHB[0]) * (.24f - KYB[0]) / (KYT[0] - KYB[0]);
         int br = car_brake;
-        c3_q(0, r, g, b, 0, 0, -1, -hw24, .24f, -1.15f, hw24, .24f, -1.15f, KHT[0], KYT[0], -1.15f, -KHT[0], KYT[0], -1.15f);
+        /* a faixa escura vem antes: os detalhes (lanternas, placa) ficam ordenados em relacao a face de cima, a ultima desenhada */
         c3_q(0, 40, 40, 46, 0, 0, -1, -KHB[0], KYB[0], -1.15f, KHB[0], KYB[0], -1.15f, hw24, .24f, -1.15f, -hw24, .24f, -1.15f);
+        c3_q(0, r, g, b, 0, 0, -1, -hw24, .24f, -1.15f, hw24, .24f, -1.15f, KHT[0], KYT[0], -1.15f, -KHT[0], KYT[0], -1.15f);
         for (s = -1; s <= 1; s += 2) {
             float sf = (float)s;
             c3_q(C3_DECAL | C3_EMIT, br ? 255 : 255, br ? 105 : 40, br ? 80 : 40, 0, 0, -1,
-                 sf*.40f, .275f, -1.153f, sf*.17f, .275f, -1.153f, sf*.17f, .35f, -1.153f, sf*.40f, .35f, -1.153f);
+                 sf*.415f, .265f, -1.153f, sf*.15f, .265f, -1.153f, sf*.15f, .375f, -1.153f, sf*.415f, .375f, -1.153f);
             if (det) {
-                c3_q(C3_DECAL | C3_EMIT, 255, 170, 150, 0, 0, -1, sf*.385f, .30f, -1.154f, sf*.33f, .30f, -1.154f, sf*.33f, .335f, -1.154f, sf*.385f, .335f, -1.154f);
+                c3_q(C3_DECAL | C3_EMIT, 255, 170, 150, 0, 0, -1, sf*.39f, .31f, -1.154f, sf*.32f, .31f, -1.154f, sf*.32f, .35f, -1.154f, sf*.39f, .35f, -1.154f);
                 c3_q(C3_DECAL, 175, 177, 185, 0, 0, -1, sf*.33f, .145f, -1.156f, sf*.24f, .145f, -1.156f, sf*.24f, .205f, -1.156f, sf*.33f, .205f, -1.156f);
                 c3_q(C3_DECAL, 20, 20, 24, 0, 0, -1, sf*.315f, .155f, -1.158f, sf*.255f, .155f, -1.158f, sf*.255f, .195f, -1.158f, sf*.315f, .195f, -1.158f);
             }
         }
-        c3_q(C3_DECAL, 235, 235, 225, 0, 0, -1, -.11f, .265f, -1.154f, .11f, .265f, -1.154f, .11f, .345f, -1.154f, -.11f, .345f, -1.154f);
-        if (det) c3_q(C3_DECAL, 18, 18, 20, 0, 0, -1, -.07f, .295f, -1.155f, .07f, .295f, -1.155f, .07f, .315f, -1.155f, -.07f, .315f, -1.155f);
+        c3_q(C3_DECAL, 235, 235, 225, 0, 0, -1, -.115f, .26f, -1.154f, .115f, .26f, -1.154f, .115f, .35f, -1.154f, -.115f, .35f, -1.154f);
+        if (det) c3_q(C3_DECAL, 18, 18, 20, 0, 0, -1, -.075f, .295f, -1.155f, .075f, .295f, -1.155f, .075f, .315f, -1.155f, -.075f, .315f, -1.155f);
     }
     { /* frente: grade escura e farois */
         float hw21 = KHB[9] + (KHT[9] - KHB[9]) * (.21f - KYB[9]) / (KYT[9] - KYB[9]);
-        c3_q(0, r, g, b, 0, 0, 1, -hw21, .21f, 1.15f, hw21, .21f, 1.15f, KHT[9], KYT[9], 1.15f, -KHT[9], KYT[9], 1.15f);
         c3_q(0, 30, 30, 36, 0, 0, 1, -KHB[9], KYB[9], 1.15f, KHB[9], KYB[9], 1.15f, hw21, .21f, 1.15f, -hw21, .21f, 1.15f);
+        c3_q(0, r, g, b, 0, 0, 1, -hw21, .21f, 1.15f, hw21, .21f, 1.15f, KHT[9], KYT[9], 1.15f, -KHT[9], KYT[9], 1.15f);
         for (s = -1; s <= 1; s += 2) {
             float sf = (float)s;
             c3_q(C3_DECAL | C3_EMIT, 255, 245, 200, 0, 0, 1, sf*.36f, .225f, 1.153f, sf*.17f, .225f, 1.153f, sf*.17f, .27f, 1.153f, sf*.36f, .27f, 1.153f);
         }
     }
     if (w > 30) { /* aerofolio: apoios, asa e laterais; vibra em alta velocidade */
-        c3_box(-.30f + flut, .45f, -1.0f, .02f, .065f, .02f, 14, 14, 16, 0);
-        c3_box( .30f + flut, .45f, -1.0f, .02f, .065f, .02f, 14, 14, 16, 0);
-        c3_box(flut, .52f, -1.03f, .50f, .014f, .075f, r, g, b, 0);
-        c3_box(-.50f + flut, .52f, -1.03f, .012f, .055f, .08f, r * 3 / 4, g * 3 / 4, b * 3 / 4, 0);
-        c3_box( .50f + flut, .52f, -1.03f, .012f, .055f, .08f, r * 3 / 4, g * 3 / 4, b * 3 / 4, 0);
+        c3_box(-.30f + flut, .475f, -1.0f, .02f, .065f, .02f, 14, 14, 16, 0);
+        c3_box( .30f + flut, .475f, -1.0f, .02f, .065f, .02f, 14, 14, 16, 0);
+        c3_box(flut, .55f, -1.03f, .50f, .014f, .075f, r, g, b, 0);
+        c3_box(-.50f + flut, .55f, -1.03f, .012f, .055f, .08f, r * 3 / 4, g * 3 / 4, b * 3 / 4, 0);
+        c3_box( .50f + flut, .55f, -1.03f, .012f, .055f, .08f, r * 3 / 4, g * 3 / 4, b * 3 / 4, 0);
     } else if (w > 14) { /* longe: so a asa, sem apoios */
-        c3_box(0, .52f, -1.03f, .50f, .014f, .075f, r, g, b, 0);
+        c3_box(0, .55f, -1.03f, .50f, .014f, .075f, r, g, b, 0);
     }
     c3_flush();
     if (w > 10 && (car_brake || NIGHT) && c3_cosy > .05f) { /* brilho das lanternas */
