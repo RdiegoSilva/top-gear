@@ -228,7 +228,7 @@ static void c3_xf(float x, float y, float z, int uns, float *sx, float *sy, floa
     u = ry * C3_PC + Z * C3_PS;
     d = Z * C3_PC - ry * C3_PS;
     /* perspectiva suave: evita que a frente/traseira parecam crescer ao girar */
-    f = 1.0f / (1.0f + d * .035f);
+    f = 1.0f / (1.0f + d * .018f); /* perspectiva mais suave: evita aumento aparente ao esterçar */
     *sx = c3_ox + X * c3_s * f; *sy = c3_oy - u * c3_s * f; *dep = d;
 }
 
@@ -347,7 +347,7 @@ static void car3d(float cx, float cy, float w, int p) {
 
     c3_n = 0;
     /* compensacao leve de escala: a lateral projetada nao salta de tamanho na curva */
-    c3_s = w * (1.0f - .10f * sinf(th) * sinf(th));
+    c3_s = w * .80f * (1.0f - .035f * sinf(th) * sinf(th)); /* carro 20% menor e escala estavel nas curvas */
     c3_cosy = cosf(th); c3_siny = sinf(th);
     c3_cosr = cosf(phi); c3_sinr = sinf(phi);
     c3_dy = -(car_pitch * .035f - car_bounce * .022f) * .52f;
