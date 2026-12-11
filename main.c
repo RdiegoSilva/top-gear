@@ -227,7 +227,8 @@ static void c3_xf(float x, float y, float z, int uns, float *sx, float *sy, floa
     Z = -rx * c3_siny + z * c3_cosy;
     u = ry * C3_PC + Z * C3_PS;
     d = Z * C3_PC - ry * C3_PS;
-    f = 1.0f / (1.0f + d * .10f);
+    /* perspectiva suave: evita que a frente/traseira parecam crescer ao girar */
+    f = 1.0f / (1.0f + d * .035f);
     *sx = c3_ox + X * c3_s * f; *sy = c3_oy - u * c3_s * f; *dep = d;
 }
 
@@ -339,12 +340,14 @@ static void car3d(float cx, float cy, float w, int p) {
     if (p < 0) p = 0; if (p > 5) p = 5;
     r = PAL[p][0]; g = PAL[p][1]; b = PAL[p][2];
     h = w * .52f;
-    th = (car_yaw < 0 ? -1.0f : 1.0f) * fminf(2.2f, fabsf(car_yaw) * .82f);
+    /* yaw visual limitado a uma curva natural; evita a silhueta abrir demais */
+    th = (car_yaw < 0 ? -1.0f : 1.0f) * fminf(.78f, fabsf(car_yaw) * .82f);
     phi = car_roll * .05f;
     flut = w > 30 ? sinf(anim * 75.0f) * .004f * fminf(1.0f, car_spd / 9000.0f) : 0.0f;
 
     c3_n = 0;
-    c3_s = w;
+    /* compensacao leve de escala: a lateral projetada nao salta de tamanho na curva */
+    c3_s = w * (1.0f - .10f * sinf(th) * sinf(th));
     c3_cosy = cosf(th); c3_siny = sinf(th);
     c3_cosr = cosf(phi); c3_sinr = sinf(phi);
     c3_dy = -(car_pitch * .035f - car_bounce * .022f) * .52f;
