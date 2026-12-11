@@ -39,6 +39,8 @@ static int rain, rain_opt, car_sel;
 static float c_roll, c_roll_v, c_pitch, c_pitch_v, c_bounce, c_bounce_v, c_yaw, c_spin_ph;
 static float lat_acc, long_acc, prev_speed, spin_t, wheelspin;
 static float car_roll, car_pitch, car_bounce, car_yaw, car_spin, car_spd; /* parametros do carro que vai ser desenhado */
+static int car_id; /* quem esta sendo desenhado: 0 = jogador, 1.. = rivais, 31 = previa (guarda se o 3D esta ligado) */
+#define CAR3D 1 /* 1 = modelo 3D nas curvas; 0 = sempre o desenho 2D */
 #define NIGHT (lvl >= 2) /* pistas noturnas: cidade e cidade na chuva */
 static float snd_crash, snd_pop, snd_beep, snd_beep_f, snd_nitro, snd_thunder; /* eventos de som */
 
@@ -358,9 +360,14 @@ static void car3d(float cx, float cy, float w, int p) {
     float sx, sy, d, h = w * .52f;
 
     c3_n = 0;
-    c3_s = w; c3_cosy = cosf(th); c3_siny = sinf(th); c3_cosr = cosf(phi); c3_sinr = sinf(phi);
+    { /* encolhe um pouco conforme gira, para o carro virado nao ficar enorme */
+        float k = (fabsf(th) - .25f) / .35f;
+        k = k < 0 ? 0 : (k > 1 ? 1 : k);
+        c3_s = w * (1.0f - .22f * k * k * (3 - 2 * k));
+    }
+    c3_cosy = cosf(th); c3_siny = sinf(th); c3_cosr = cosf(phi); c3_sinr = sinf(phi);
     c3_dy = -(car_pitch * .035f - car_bounce * .022f) * .52f;
-    c3_ox = cx; c3_oy = cy - 1.15f * C3_LZ * C3_PS * w;
+    c3_ox = cx; c3_oy = cy - 1.15f * C3_LZ * C3_PS * c3_s;
 
     { /* sombra no chao, girando junto com o carro */
         float qx[4], qy[4], qd, ex[4] = {-.58f, .58f, .58f, -.58f}, ez[4] = {-1.12f, -1.12f, 1.12f, 1.12f};
@@ -597,8 +604,14 @@ static void car2d(float cx, float cy, float w, int p, float lean_unused) {
 
 /* em curva (yaw acima de ~0,14) o carro usa o modelo 3D; reto, ou minusculo e distante, usa o desenho 2D */
 static void car(float cx, float cy, float w, int p, float lean_unused) {
-    /* 3D so em curva de verdade (carroceria inclinada pela forca lateral) ou em rodopio; so esterçar ou derrapar reto nao liga */
-    if (w >= 12 && ((fabsf(car_yaw) > .14f && fabsf(car_roll) > .35f) || fabsf(car_yaw) > .8f)) {
+    /* 3D so em curva de verdade (carroceria inclinada pela forca lateral) ou em rodopio. Liga e desliga em valores diferentes
+       (histerese) por carro, senao ele trocava de 2D para 3D varias vezes por segundo e parecia bugado */
+    static unsigned char on3d[32];
+    int id = car_id & 31;
+    float ay = fabsf(car_yaw), ar = fabsf(car_roll);
+    if (on3d[id]) { if (ay < .10f || (ar < .20f && ay < .7f)) on3d[id] = 0; }
+    else if ((ay > .18f && ar > .40f) || ay > .8f) on3d[id] = 1;
+    if (CAR3D && w >= 12 && on3d[id]) {
         car3d(cx, cy, w, p);
     } else { /* reto: o desenho 2D de sempre */
         float y0 = car_yaw;
@@ -1426,7 +1439,7 @@ static void draw_options(void) {
     rect(22, 6, 356, 3, blue); rect(22, 231, 356, 3, blue);
     rect(22, 6, 3, 228, blue); rect(375, 6, 3, 228, blue);
     ctext("OPÇÕES", 16, 4, gold);
-    car_brake = 0; car_spray = 0; car_roll = car_pitch = car_bounce = car_yaw = car_spd = 0; car_spin = 0;
+    car_brake = 0; car_spray = 0; car_roll = car_pitch = car_bounce = car_yaw = car_spd = 0; car_spin = 0; car_id = 31;
     car(340, 44, 44, CAR_COL[car_sel], 0);
     for (i = 0; i < 5; i++) {
         float y = 52 + i * 30;
@@ -1548,7 +1561,7 @@ static void draw(void) {
                 float f = m - n, w = a.w + (b.w - a.w) * f;
                 car_brake = fabsf(road[(int)(cars[k].z / SEG) % LEN]) > 1.1f;
                 car_spray = raceTime > 1 ? 1.0f : 0;
-                car_roll = cars[k].roll; car_yaw = cars[k].yaw; car_pitch = 0;
+                car_roll = cars[k].roll; car_yaw = cars[k].yaw; car_pitch = 0; car_id = k + 1;
                 car_bounce = sinf(anim * 40 + k) * .08f; car_spin = cars[k].z / 520; car_spd = cars[k].v;
                 car(a.x + (b.x - a.x) * f + cars[k].x * w, a.y + (b.y - a.y) * f, w * .34f, cars[k].col, 0);
             }
@@ -1566,7 +1579,7 @@ static void draw(void) {
         float cx = 200 + steer * 14 + jolt;
         car_brake = (held_now & PAD_SQUARE) && speed > 800;
         car_spray = speed > 8000 ? 1.0f : speed / 8000;
-        car_roll = c_roll; car_pitch = c_pitch; car_yaw = c_yaw; car_spin = c_spin_ph; car_spd = speed;
+        car_roll = c_roll; car_pitch = c_pitch; car_yaw = c_yaw; car_spin = c_spin_ph; car_spd = speed; car_id = 0;
         car_bounce = c_bounce + (speed < 300 ? sinf(anim * 70) * .12f : 0); /* motor em marcha lenta vibra */
         car(cx, 230 + fabsf(jolt) * .5f, 88, CAR_COL[car_sel], 0);
         if (dmg > .4f) { /* motor batido solta fumaca, e fogo se estiver muito ruim */
