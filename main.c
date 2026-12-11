@@ -221,6 +221,7 @@ static const int PAL[6][3] = {
 #define C3_DECAL 4 /* desenhado logo depois da face anterior (detalhe colado nela) */
 #define C3_PC .9689f /* camera olhando de cima: cos/sen de 0,25 rad */
 #define C3_PS .2474f
+#define C3_LZ .85f /* comprimento do carro 3D em relacao ao modelo (menos comprido, nao fica enorme na curva) */
 typedef struct { float x[8], y[8]; int n; u64 c; float key; } C3Face;
 static C3Face c3f[C3_MAXF];
 static int c3_ord[C3_MAXF], c3_n;
@@ -229,7 +230,7 @@ static float c3_ox, c3_oy, c3_s, c3_cosy, c3_siny, c3_cosr, c3_sinr, c3_dy, c3_l
 static void c3_xf(float x, float y, float z, int uns, float *sx, float *sy, float *dep) {
     float rx = x * c3_cosr + y * c3_sinr, ry = -x * c3_sinr + y * c3_cosr;
     float X, Z, u, d, f;
-    if (!uns) ry += c3_dy;
+    if (!uns) { ry += c3_dy; z *= C3_LZ; } /* roda (uns) ja vem com z final */
     X = rx * c3_cosy + z * c3_siny;
     Z = -rx * c3_siny + z * c3_cosy;
     u = ry * C3_PC + Z * C3_PS;
@@ -290,7 +291,7 @@ static void c3_box(float cx, float cy, float cz, float hx, float hy, float hz, i
 }
 /* roda: cilindro de 8 lados; a banda de rodagem alterna tons e gira com car_spin; em alta velocidade vira borrao */
 static void c3_wheel(float sx, float zc, float w) {
-    const float R = .17f, HW = .085f, RR = .17f / .9239f;
+    const float R = .16f, HW = .08f, RR = .16f / .9239f;
     float xc = sx * .43f, py[8], pz[8], v[24];
     int i, st = (int)(fmodf(car_spin, 1.0f) * 8);
     if (w < 26) { c3_box(xc, R, zc, HW, R, R * .95f, 24, 24, 28, C3_UNS); return; } /* longe: roda em bloco, poucos poligonos */
@@ -359,19 +360,19 @@ static void car3d(float cx, float cy, float w, int p) {
     c3_n = 0;
     c3_s = w; c3_cosy = cosf(th); c3_siny = sinf(th); c3_cosr = cosf(phi); c3_sinr = sinf(phi);
     c3_dy = -(car_pitch * .035f - car_bounce * .022f) * .52f;
-    c3_ox = cx; c3_oy = cy - 1.15f * C3_PS * w;
+    c3_ox = cx; c3_oy = cy - 1.15f * C3_LZ * C3_PS * w;
 
     { /* sombra no chao, girando junto com o carro */
-        float qx[4], qy[4], qd, ex[4] = {-.58f, .58f, .58f, -.58f}, ez[4] = {-1.3f, -1.3f, 1.3f, 1.3f};
+        float qx[4], qy[4], qd, ex[4] = {-.58f, .58f, .58f, -.58f}, ez[4] = {-1.12f, -1.12f, 1.12f, 1.12f};
         for (i = 0; i < 4; i++) c3_xf(ex[i], 0, ez[i], 1, &qx[i], &qy[i], &qd);
         gsKit_prim_quad(gs, SX(qx[0]), SY(qy[0]), SX(qx[1]), SY(qy[1]), SX(qx[3]), SY(qy[3]), SX(qx[2]), SY(qy[2]), 0, RGBA(0,0,0,80));
     }
     if (rain && w > 14) { /* pista molhada: reflexo das lanternas e respingo de agua atras */
-        c3_xf(-.28f, 0, -1.15f, 1, &sx, &sy, &d);
+        c3_xf(-.28f, 0, -1.15f * C3_LZ, 1, &sx, &sy, &d);
         glow(sx, sy + .30f * h, .17f * w, .5f * h, 255, 50, 30, car_brake ? 60 : 32);
-        c3_xf(.28f, 0, -1.15f, 1, &sx, &sy, &d);
+        c3_xf(.28f, 0, -1.15f * C3_LZ, 1, &sx, &sy, &d);
         glow(sx, sy + .30f * h, .17f * w, .5f * h, 255, 50, 30, car_brake ? 60 : 32);
-        if (car_spray > 0 && c3_cosy > .3f) { c3_xf(0, 0, -1.15f, 1, &sx, &sy, &d); glow(sx, sy - .45f * h, .6f * w, .45f * h, 220, 230, 240, (int)(58 * car_spray)); }
+        if (car_spray > 0 && c3_cosy > .3f) { c3_xf(0, 0, -1.15f * C3_LZ, 1, &sx, &sy, &d); glow(sx, sy - .45f * h, .6f * w, .45f * h, 220, 230, 240, (int)(58 * car_spray)); }
     }
 
     for (s = -1; s <= 1; s += 2) { /* os dois lados */
@@ -402,8 +403,8 @@ static void car3d(float cx, float cy, float w, int p) {
             c3_q(C3_DECAL, 205, 210, 220, sf, 0, 0, xs, .31f, -.40f, xs, .31f, -.27f, xs, .33f, -.27f, xs, .33f, -.40f);
             c3_box(sf * .535f, .40f, .30f, .035f, .022f, .03f, r, g, b, 0); /* retrovisor */
         }
-        c3_wheel(sf, -.74f, w);
-        c3_wheel(sf,  .74f, w);
+        c3_wheel(sf, -.74f * C3_LZ, w);
+        c3_wheel(sf,  .74f * C3_LZ, w);
     }
     /* capo e tampa do porta-malas: parte de cima da carroceria inferior */
     for (i = 0; i < 9; i++) {
@@ -594,9 +595,16 @@ static void car2d(float cx, float cy, float w, int p, float lean_unused) {
     }
 }
 
-/* carros grandes o bastante usam o modelo 3D; os minusculos, de longe, o desenho 2D simples */
+/* em curva (yaw acima de ~0,14) o carro usa o modelo 3D; reto, ou minusculo e distante, usa o desenho 2D */
 static void car(float cx, float cy, float w, int p, float lean_unused) {
-    if (w >= 12) car3d(cx, cy, w, p); else car2d(cx, cy, w, p, lean_unused);
+    if (w >= 12 && fabsf(car_yaw) > .14f) { /* so em curva: o modelo 3D gira e mostra a lateral */
+        car3d(cx, cy, w, p);
+    } else { /* reto: o desenho 2D de sempre */
+        float y0 = car_yaw;
+        car_yaw = 0;
+        car2d(cx, cy, w, p, lean_unused);
+        car_yaw = y0;
+    }
 }
 
 /* mini mapa: transforma as curvas da pista em um circuito fechado */
@@ -1418,7 +1426,6 @@ static void draw_options(void) {
     rect(22, 6, 3, 228, blue); rect(375, 6, 3, 228, blue);
     ctext("OPÇÕES", 16, 4, gold);
     car_brake = 0; car_spray = 0; car_roll = car_pitch = car_bounce = car_yaw = car_spd = 0; car_spin = 0;
-    car_yaw = sinf(anim * 1.3f) * .85f; /* previa do carro escolhido: gira devagar para mostrar a lateral */
     car(340, 44, 44, CAR_COL[car_sel], 0);
     for (i = 0; i < 5; i++) {
         float y = 52 + i * 30;
