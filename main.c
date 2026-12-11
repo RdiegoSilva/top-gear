@@ -286,14 +286,14 @@ static void c3_box(float cx, float cy, float cz, float hx, float hy, float hz, i
 static void c3_wheel(float sx, float zc, float w) {
     const float R = .16f, HW = .08f, RR = .16f / .9239f;
     float xc = sx * .43f, py[8], pz[8], v[24];
-    int i, st = (int)(fmodf(car_spin, 1.0f) * 8);
+    int i, st = 0;
     if (w < 26) { c3_box(xc, R, zc, HW, R, R * .95f, 24, 24, 28, C3_UNS); return; } /* longe: roda em bloco, poucos poligonos */
     for (i = 0; i < 8; i++) {
         float a = (i + .5f) * 6.2831853f / 8;
         py[i] = R + RR * cosf(a); pz[i] = zc + RR * sinf(a);
     }
     for (i = 0; i < 8; i++) {
-        int j = (i + 1) & 7, t = car_spd >= 4500 ? 1 : ((i + st) & 1);
+        int j = (i + 1) & 7, t = (i & 1);
         int c = t ? 44 : 22;
         c3_q(C3_UNS, c, c, c + 4, 0, (py[i] + py[j]) * .5f - R, (pz[i] + pz[j]) * .5f - zc,
              xc - HW, py[i], pz[i], xc + HW, py[i], pz[i], xc + HW, py[j], pz[j], xc - HW, py[j], pz[j]);
@@ -334,23 +334,22 @@ static void car3d(float cx, float cy, float w, int p) {
     /* Novo modelo: cupê compacto de rali, com carroceria larga, cabine baixa,
        rodas esportivas, faixas laterais e aerofólio. O yaw/roll continua vindo
        da física original, então o modelo inteiro acompanha as curvas. */
-    float th, phi, flut, sx, sy, dep, h;
+    float th, phi, flut;
     int r, g, b, i, side;
     if (w < 3.0f) return;
     if (p < 0) p = 0; if (p > 5) p = 5;
     r = PAL[p][0]; g = PAL[p][1]; b = PAL[p][2];
-    h = w * .52f;
     /* yaw visual limitado a uma curva natural; evita a silhueta abrir demais */
     th = (car_yaw < 0 ? -1.0f : 1.0f) * fminf(.78f, fabsf(car_yaw) * .82f);
-    phi = car_roll * .05f;
-    flut = w > 30 ? sinf(anim * 75.0f) * .004f * fminf(1.0f, car_spd / 9000.0f) : 0.0f;
+    phi = 0.0f; /* sem inclinacao ou balanco: somente a direcao nas curvas */
+    flut = 0.0f; /* aerofolio fixo */
 
     c3_n = 0;
     /* compensacao leve de escala: a lateral projetada nao salta de tamanho na curva */
-    c3_s = w * .80f * (1.0f - .035f * sinf(th) * sinf(th)); /* carro 20% menor e escala estavel nas curvas */
+    c3_s = w * .56f; /* escala menor e absolutamente constante ao virar */
     c3_cosy = cosf(th); c3_siny = sinf(th);
     c3_cosr = cosf(phi); c3_sinr = sinf(phi);
-    c3_dy = -(car_pitch * .035f - car_bounce * .022f) * .52f;
+    c3_dy = 0.0f; /* sem animacao de suspensao/cabecada */
     c3_ox = cx; c3_oy = cy - 1.15f * C3_LZ * C3_PS * c3_s;
 
     /* sombra acompanha a orientacao do carro */
@@ -369,24 +368,24 @@ static void car3d(float cx, float cy, float w, int p) {
     }
 
     /* chassi e para-choques */
-    c3_box(0,.255f,0,.49f,.155f,1.02f,r,g,b,0);
+    c3_box(0,.245f,0,.49f,.135f,1.08f,r,g,b,0);
     c3_box(0,.205f, 1.055f,.47f,.075f,.085f,28,30,36,0);
     c3_box(0,.205f,-1.055f,.47f,.075f,.085f,28,30,36,0);
-    c3_box(0,.355f,.70f,.465f,.045f,.29f,r,g,b,0); /* capo */
-    c3_box(0,.355f,-.73f,.465f,.045f,.28f,r,g,b,0); /* tampa traseira */
+    c3_box(0,.345f,.73f,.465f,.035f,.34f,r,g,b,0); /* capo */
+    c3_box(0,.345f,-.76f,.465f,.035f,.31f,r,g,b,0); /* tampa traseira */
 
     /* cabine curta e teto */
-    c3_box(0,.505f,-.055f,.365f,.205f,.57f,r,g,b,0);
-    c3_box(0,.718f,-.055f,.315f,.025f,.48f,r,g,b,0);
+    c3_box(0,.475f,-.055f,.355f,.175f,.55f,r,g,b,0);
+    c3_box(0,.655f,-.055f,.305f,.025f,.46f,r,g,b,0);
     /* para-brisa e vidro traseiro em azul escuro */
-    c3_box(0,.585f,.435f,.305f,.105f,.035f,30,54,83,0);
-    c3_box(0,.585f,-.545f,.305f,.105f,.035f,30,54,83,0);
+    c3_box(0,.545f,.435f,.295f,.085f,.035f,30,54,83,0);
+    c3_box(0,.545f,-.545f,.295f,.085f,.035f,30,54,83,0);
 
     /* janelas laterais, colunas e saias */
     for (side = -1; side <= 1; side += 2) {
         float sf = (float)side;
-        c3_box(sf*.371f,.555f,-.245f,.018f,.105f,.205f,32,61,91,0);
-        c3_box(sf*.371f,.555f, .145f,.018f,.105f,.205f,32,61,91,0);
+        c3_box(sf*.361f,.525f,-.245f,.018f,.085f,.205f,32,61,91,0);
+        c3_box(sf*.361f,.525f, .145f,.018f,.085f,.205f,32,61,91,0);
         c3_box(sf*.395f,.385f,0,.018f,.025f,.61f,24,25,30,0);
         /* faixa esportiva contrastante na parte baixa da lateral */
         c3_box(sf*.493f,.255f,0,.012f,.025f,.52f,235,235,225,0);
@@ -412,16 +411,6 @@ static void car3d(float cx, float cy, float w, int p) {
     }
 
     c3_flush();
-    if (rain && w > 14) {
-        c3_xf(-.32f,.32f,-1.145f,0,&sx,&sy,&dep);
-        glow(sx,sy,.28f*w,.20f*h,255,45,30,car_brake?105:45);
-        c3_xf(.32f,.32f,-1.145f,0,&sx,&sy,&dep);
-        glow(sx,sy,.28f*w,.20f*h,255,45,30,car_brake?105:45);
-        if (car_spray > 0) {
-            c3_xf(0,0,-1.16f,1,&sx,&sy,&dep);
-            glow(sx,sy-.42f*h,.62f*w,.42f*h,220,230,240,(int)(58*car_spray));
-        }
-    }
 }
 
 static void car(float cx, float cy, float w, int p, float lean_unused) {
@@ -1370,8 +1359,8 @@ static void draw(void) {
                 float f = m - n, w = a.w + (b.w - a.w) * f;
                 car_brake = fabsf(road[(int)(cars[k].z / SEG) % LEN]) > 1.1f;
                 car_spray = raceTime > 1 ? 1.0f : 0;
-                car_roll = cars[k].roll; car_yaw = cars[k].yaw; car_pitch = 0; car_id = k + 1;
-                car_bounce = sinf(anim * 40 + k) * .08f; car_spin = cars[k].z / 520; car_spd = cars[k].v;
+                car_roll = 0; car_yaw = cars[k].yaw; car_pitch = 0; car_id = k + 1;
+                car_bounce = 0; car_spin = 0; car_spd = cars[k].v;
                 car(a.x + (b.x - a.x) * f + cars[k].x * w, a.y + (b.y - a.y) * f, w * .34f, cars[k].col, 0);
             }
         }
@@ -1388,29 +1377,9 @@ static void draw(void) {
         float cx = 200 + steer * 14 + jolt;
         car_brake = (held_now & PAD_SQUARE) && speed > 800;
         car_spray = speed > 8000 ? 1.0f : speed / 8000;
-        car_roll = c_roll; car_pitch = c_pitch; car_yaw = c_yaw; car_spin = c_spin_ph; car_spd = speed; car_id = 0;
-        car_bounce = c_bounce + (speed < 300 ? sinf(anim * 70) * .12f : 0); /* motor em marcha lenta vibra */
+        car_roll = 0; car_pitch = 0; car_yaw = c_yaw; car_spin = 0; car_spd = speed; car_id = 0;
+        car_bounce = 0;
         car(cx, 230 + fabsf(jolt) * .5f, 88, CAR_COL[car_sel], 0);
-        if (dmg > .4f) { /* motor batido solta fumaca, e fogo se estiver muito ruim */
-            int q;
-            for (q = 0; q < 4; q++) {
-                float t = fmodf(anim * 1.2f + q * .25f, 1.0f);
-                glow(cx - 18 + q * 12 + t * 6, 214 - t * 38, 8 + t * 14, 8 + t * 12, 70, 70, 70, (int)((1 - t) * 70 * dmg));
-            }
-            if (dmg > .8f) glow(cx, 216, 16, 10, 255, 120, 30, 60);
-        } /* sem inclinar: o carro fica sempre reto */
-        if (flame > 0) {
-            int k;
-            float len = ((int)(flame * 40)) % 2 ? 17 : 11;
-            for (k = -25; k <= 25; k += 50) {
-                quad(cx + k, 221, 6, cx + k, 221 + len, 1, RGB(255,110,10));
-                quad(cx + k, 221, 3, cx + k, 221 + len * .6f, .5f, RGB(255,240,90));
-            }
-        }
-        if (((held_now & PAD_SQUARE) && fabsf(steer) > .5f && speed > 5000) || slide > .15f || wheelspin > .15f) {
-            rect(cx - 62, 222, 14, 10, RGB(210,210,210));
-            rect(cx + 48, 222, 14, 10, RGB(210,210,210));
-        }
     }
     if (boost > 0) {
         rect(176 + steer * 14, 224, 8, 12, RGB(60,255,255));
