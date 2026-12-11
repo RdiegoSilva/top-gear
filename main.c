@@ -350,7 +350,7 @@ static void car3d(float cx, float cy, float w, int p) {
     static const float CHT[6] = { .43f, .34f, .34f, .34f, .34f, .43f};
     static const float CYT[6] = { .385f,.565f,.565f,.565f,.565f,.385f};
     const float YB = .385f, ARCH = .345f;
-    float th = fmaxf(-2.2f, fminf(2.2f, car_yaw * 1.45f)), phi = car_roll * .05f;
+    float th = fmaxf(-2.2f, fminf(2.2f, car_yaw * 1.1f)), phi = car_roll * .05f; /* giro moderado: curva comum ~25 graus */
     float flut = w > 30 ? sinf(anim * 75) * .004f * fminf(1.0f, car_spd / 9000) : 0;
     int r = PAL[p][0], g = PAL[p][1], b = PAL[p][2], i, s;
     int glass_r = 30, glass_g = 48, glass_b = 78;
@@ -597,7 +597,8 @@ static void car2d(float cx, float cy, float w, int p, float lean_unused) {
 
 /* em curva (yaw acima de ~0,14) o carro usa o modelo 3D; reto, ou minusculo e distante, usa o desenho 2D */
 static void car(float cx, float cy, float w, int p, float lean_unused) {
-    if (w >= 12 && fabsf(car_yaw) > .14f) { /* so em curva: o modelo 3D gira e mostra a lateral */
+    /* 3D so em curva de verdade (carroceria inclinada pela forca lateral) ou em rodopio; so esterçar ou derrapar reto nao liga */
+    if (w >= 12 && ((fabsf(car_yaw) > .14f && fabsf(car_roll) > .35f) || fabsf(car_yaw) > .8f)) {
         car3d(cx, cy, w, p);
     } else { /* reto: o desenho 2D de sempre */
         float y0 = car_yaw;
