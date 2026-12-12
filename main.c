@@ -205,6 +205,7 @@ static const int PAL[6][3] = {
    Modelo (largura ~1, comprimento ~2,2, z para a frente) girado pelo yaw, projetado a cada quadro.
    - carroceria moldada por secoes (capo, ombros, porta-malas, soleira), cabine com colunas pretas e vidros com reflexo do ceu
    - rodas de 12 lados com pneu, aro, disco, pinça e raios que giram; arcos de roda escuros
+   - so vistas de tras e das laterais (o yaw e limitado), sem frente do carro
    - lanternas traseiras com freio aceso e brilho, barra de led, placa, escapamentos duplos, aerofolio com luz de freio
    - luz depende da pista (dia, por do sol, noite, chuva) e superficies lisas refletem o ceu e brilham
    - sombra suave, fumaca de pneu e de motor batido, respingo na chuva, chama do nitro nos escapamentos
@@ -523,7 +524,6 @@ static void car3d(float cx, float cy, float w, int p) {
         c3_disc_z(-1.130f, sf * .245f, .222f, .028f, .028f, 8, -1, 6, 6, 8, C3_DECAL);
         if (lod >= 2) c3_q(C3_DECAL | C3_EMIT, 150, 15, 16, 0, 0, -1, sf*.335f, .212f, -1.125f, sf*.375f, .212f, -1.125f, sf*.375f, .232f, -1.125f, sf*.335f, .232f, -1.125f);
     }
-    /* para-choque traseiro: quina arredondada */
     /* corpo por secoes */
     for (i = 0; i < 9; i++) {
         float z0 = BZ[i], z1 = BZ[i+1], h0 = BHW[i], h1 = BHW[i+1];
@@ -574,16 +574,6 @@ static void car3d(float cx, float cy, float w, int p) {
             }
         }
     }
-    /* ponta traseira e dianteira */
-    V3(0, -.40f, .19f, 1.12f); V3(1, .40f, .19f, 1.12f); V3(2, .40f, .29f, 1.12f);
-    V3(3, .32f, .335f, 1.12f); V3(4, -.32f, .335f, 1.12f); V3(5, -.40f, .29f, 1.12f);
-    c3_poly(6, v, 0, 0, 1, r, g, b, C3_GLOSS);
-    if (c3_cosy < 0) { /* so aparece se o carro girar de frente */
-        c3_q(C3_DECAL, 12, 13, 16, 0, 0, 1, -.22f, .20f, 1.123f, .22f, .20f, 1.123f, .22f, .26f, 1.123f, -.22f, .26f, 1.123f);
-        for (side = -1; side <= 1; side += 2)
-            c3_q(C3_DECAL | C3_EMIT, 240, 238, 215, 0, 0, 1, side*.25f, .25f, 1.123f, side*.38f, .25f, 1.123f, side*.38f, .295f, 1.123f, side*.25f, .295f, 1.123f);
-    }
-
     /* cabine: colunas pretas, vidros com reflexo do ceu, teto */
     {
         float s0[3], s1[3], s2[3], s3[3];
