@@ -219,6 +219,7 @@ static const int PAL[6][3] = {
 #define C3_PC .9689f /* camera olhando de cima: cos/sen de 0,25 rad */
 #define C3_PS .2474f
 #define C3_LZ .85f /* comprimento do carro 3D em relacao ao modelo */
+#define C3_YAW_MAX .20f /* giro maximo do carro nas curvas, em radianos (~11 graus); aumente para girar mais */
 #define CAR_SUSP 1 /* 1 = carroceria balanca (rolagem, cabecada, pancadas); 0 = parada */
 #define CAR_ROLL_SIGN 1.0f /* troque para -1.0f se a carroceria inclinar para o lado errado */
 typedef struct { float x[12], y[12]; int n; u64 c; float key; } C3Face;
@@ -331,7 +332,7 @@ static void c3_disc_z(float z, float xc, float yc, float rx, float ry, int n, fl
    Tudo e colado (DECAL) na lateral que ela pertence, entao e desenhada logo depois dela. */
 static void c3_wheel(float sf, float zc, float w) {
     const float R = .17f, HW = .085f;
-    int N = w >= 44 ? 12 : 8, i, fast = car_spd > 5200, fl = C3_UNS | C3_DECAL;
+    int N = w >= 60 ? 12 : 8, i, fast = car_spd > 5200, fl = C3_UNS | C3_DECAL;
     float RR = R / cosf(3.14159265f / N), xc = sf * .445f, xo = xc + sf * HW, xi = xc - sf * HW;
     float py[12], pz[12];
     if (w < 22) { c3_box(xc, R, zc, HW, R * .97f, R * .97f, 22, 22, 26, fl); return; }
@@ -349,7 +350,7 @@ static void c3_wheel(float sf, float zc, float w) {
     c3_disc_x(xo, R, zc, RR, RR, N, sf, 0, 24, 24, 28, fl);                                 /* flanco do pneu */
     c3_disc_x(xo + sf * .004f, R, zc, R * .76f, R * .76f, N, sf, 0, 190, 194, 204, fl);   /* borda do aro */
     c3_disc_x(xo + sf * .006f, R, zc, R * .62f, R * .62f, N, sf, 0, 44, 46, 54, fl);      /* fundo do aro */
-    if (w >= 44) {
+    if (w >= 60) {
         if (fast) c3_disc_x(xo + sf * .008f, R, zc, R * .56f, R * .56f, N, sf, 0, 112, 114, 122, fl); /* borrao */
         else {
             float ph = car_spin, ac = -1.05f, a0, a1;
@@ -434,6 +435,19 @@ static void c3_tail(float sf, int lit, int detail) {
     }
 }
 
+/* nuvem suave barata (8 triangulos): fumaça e respingo */
+static void c3_puff(float x, float y, float rx, float ry, int r, int g, int b, int a) {
+    int i;
+    float px0 = x + rx, py0 = y;
+    u64 c = RGBA(r, g, b, a), e = RGBA(r, g, b, 0);
+    if (a <= 0) return;
+    for (i = 1; i <= 8; i++) {
+        float t = i * .785398f, nx = x + cosf(t) * rx, ny = y + sinf(t) * ry;
+        tri_g(x, y, px0, py0, nx, ny, c, e, e);
+        px0 = nx; py0 = ny;
+    }
+}
+
 static void car3d(float cx, float cy, float w, int p) {
     static const float BZ[10]  = {-1.12f,-1.06f,-.92f,-.54f,-.15f,.15f,.54f,.92f,1.06f,1.12f};
     static const float BHW[10] = { .400f, .450f, .485f,.505f,.510f,.510f,.505f,.485f,.450f,.400f};
@@ -446,8 +460,9 @@ static void car3d(float cx, float cy, float w, int p) {
     if (p < 0) p = 0; if (p > 5) p = 5;
     r = PAL[p][0]; g = PAL[p][1]; b = PAL[p][2];
     lod = w < 12 ? 0 : (w < 30 ? 1 : 2);
+    if (car_id != 0 && car_id != 31) { if (w < 24) lod = 0; else if (w < 55 && lod > 1) lod = 1; } /* rivais pequenos: menos detalhe, menos poligonos (largada tem 12 carros juntos) */
     brake = car_brake;
-    th = (car_yaw < 0 ? -1.0f : 1.0f) * fminf(.78f, fabsf(car_yaw) * .82f);
+    th = (car_yaw < 0 ? -1.0f : 1.0f) * fminf(C3_YAW_MAX, fabsf(car_yaw) * .28f); /* gira so um pouco nas curvas */
     night = car_id != 31 && NIGHT;
     lampOn = car_id != 31 && (NIGHT || rain);
     lit = brake ? 2 : lampOn ? 1 : 0;
@@ -535,7 +550,7 @@ static void car3d(float cx, float cy, float w, int p) {
             c3_poly(4, v, sf, 0, 0, 26, 28, 34, 0);                       /* soleira escura */
             V3(0, sf*h0, q0, z0); V3(1, sf*h0, s0, z0); V3(2, sf*h1, s1, z1); V3(3, sf*h1, q1, z1);
             c3_poly(4, v, sf, 0, 0, r, g, b, C3_GLOSS);                   /* lateral */
-            if (i >= 1 && i <= 7) { /* faixa esportiva */
+            if (lod >= 2 && i >= 1 && i <= 7) { /* faixa esportiva */
                 int sr = p == 4 ? 30 : 236, sg = p == 4 ? 34 : 238, sb = p == 4 ? 44 : 240;
                 c3_q(C3_DECAL | C3_GLOSS, sr, sg, sb, sf, 0, 0, sf*(h0+.003f), .235f, z0, sf*(h0+.003f), .272f, z0,
                      sf*(h1+.003f), .272f, z1, sf*(h1+.003f), .235f, z1);
@@ -587,9 +602,11 @@ static void car3d(float cx, float cy, float w, int p) {
             c3_win(sf, -.60f, -.12f, .08f, .52f, 18, 30, 44);
             c3_win(sf, -.60f, -.12f, .52f, .90f, (c3_sky[0] + 40) / 3, (c3_sky[1] + 60) / 3, (c3_sky[2] + 90) / 3);
             /* retrovisor */
+            if (lod >= 2) {
             c3_box(sf * .47f, .50f, .42f, .06f, .008f, .014f, 24, 25, 30, C3_DECAL);
             c3_box(sf * .56f, .54f, .40f, .045f, .030f, .040f, r, g, b, C3_DECAL | C3_GLOSS);
             c3_q(C3_DECAL | C3_GLOSS, 56, 80, 104, 0, 0, -1, sf*.52f, .515f, .356f, sf*.60f, .515f, .356f, sf*.60f, .56f, .356f, sf*.52f, .56f, .356f);
+            }
         }
         /* vidro traseiro e para-brisa */
         {
@@ -626,7 +643,7 @@ static void car3d(float cx, float cy, float w, int p) {
         int k;
         float sc = w;
         /* brilho das lanternas e reflexo na pista molhada */
-        if (lit) {
+        if (lit && w >= 20) {
             for (side = -1; side <= 1; side += 2) {
                 c3_xf(side * .255f, .345f, -1.14f, 0, &sx, &sy, &sd);
                 glow(sx, sy, sc * (brake ? .11f : .075f), sc * (brake ? .075f : .05f), 255, 40, 30, brake ? 80 : 40);
@@ -656,12 +673,12 @@ static void car3d(float cx, float cy, float w, int p) {
             float smoke = car_id == 0 ? fmaxf(wheelspin * 1.2f, slide > .25f ? slide : 0) : 0, spr = (rain && car_spray > .2f && car_spd > 2000) ? car_spray : 0;
             if (smoke > .05f || spr > 0) {
                 for (side = -1; side <= 1; side += 2)
-                    for (k = 0; k < 3; k++) {
-                        float t = fmodf(anim * 1.7f + k * .33f + (side > 0 ? .17f : 0), 1.0f);
+                    for (k = 0; k < 2; k++) {
+                        float t = fmodf(anim * 1.7f + k * .5f + (side > 0 ? .17f : 0), 1.0f);
                         c3_xf(side * .445f, .06f, -.75f * C3_LZ - .2f, 1, &sx, &sy, &sd);
                         sx += side * t * sc * .10f + sinf(anim * 5 + k * 2 + side) * sc * .02f; sy += t * sc * .02f - t * sc * .10f * (spr > 0 ? .4f : 1.0f);
-                        if (smoke > .05f) glow(sx, sy, sc * (.05f + .10f * t), sc * (.04f + .07f * t), 215, 215, 220, (int)((1 - t) * 78 * fminf(1.0f, smoke)));
-                        if (spr > 0) glow(sx, sy, sc * (.06f + .09f * t), sc * (.05f + .06f * t), 205, 215, 228, (int)((1 - t) * 40 * spr));
+                        if (smoke > .05f) c3_puff(sx, sy, sc * (.05f + .10f * t), sc * (.04f + .07f * t), 215, 215, 220, (int)((1 - t) * 78 * fminf(1.0f, smoke)));
+                        if (spr > 0) c3_puff(sx, sy, sc * (.06f + .09f * t), sc * (.05f + .06f * t), 205, 215, 228, (int)((1 - t) * 40 * spr));
                     }
             }
             /* motor batido: fumaca escura saindo do capo e fogo quando esta muito ruim */
